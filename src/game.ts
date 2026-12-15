@@ -1,5 +1,6 @@
 import { DRIVE, strings, strokeKey, type Shot, type StrokePose } from './strokes'
 import { newPath, pullingBack } from './recovery'
+import { opponent, targetFor, tourReturn, tourServe, type Legend } from './tour-ai'
 import type { RacketPose } from '../server/protocol'
 
 /** The display is the only authority for play. Coordinates are metres, time is in
@@ -9,7 +10,7 @@ export type Difficulty = 'easy' | 'normal' | 'hard'
 export type Phase = 'ready' | 'toss' | 'flight' | 'point' | 'over'
 type Ground = { x: number; z: number }
 type Vec = Ground & { y: number }
-type Arc = { from: Vec; velocity: Vec; duration: number }
+type Arc = { from: Vec; velocity: Vec; duration: number; gravity: number }
 export type GameEvent = Vec & {
   type: 'swing' | 'hit' | 'bounce' | 'net' | 'point' | 'fault' | 'over' | 'feed' | 'miss'
   seat: number
@@ -18,7 +19,15 @@ export type GameEvent = Vec & {
   power: number
 }
 export type Player = Ground & StrokePose & { speed: number; dx: number; dz: number; stride: number }
-type Options = { mode: Mode; humans: Set<number>; difficulty?: Difficulty; seed?: number }
+type Options = {
+  mode: Mode
+  humans: Set<number>
+  difficulty?: Difficulty
+  seed?: number
+  story?: number
+  legend?: Legend
+  hero?: Legend
+}
 type Flight = {
   launch: number
   striker: number
@@ -108,29 +117,32 @@ export function hasWon(points: number, other: number) {
 }
 
 function sample(arc: Arc, t: number): Vec {
-  const { from: p, velocity: v } = arc
-  return { x: p.x + v.x * t, y: p.y + (v.y - 0.5 * G * t) * t, z: p.z + v.z * t }
+  const { from: p, velocity: v, gravity } = arc
+  return { x: p.x + v.x * t, y: p.y + (v.y - 0.5 * gravity * t) * t, z: p.z + v.z * t }
 }
 
 // Solve the launch velocity for the selected landing spot. Use the very same
 // arcs for interception, visible ball motion and line calls, including at low FPS.
-function trajectory(from: Vec, to: Ground, duration: number): [Arc, Arc] {
+function trajectory(from: Vec, to: Ground, duration: number, spin = 0): [Arc, Arc] {
+  // Topspin adds downward force until the bounce. The resulting steeper
+  // approach gives Vega's forehand its high kick without moving the target.
+  const gravity = G * (1 + spin)
   const velocity = {
     x: (to.x - from.x) / duration,
-    y: 0.5 * G * duration + (FLOOR - from.y) / duration,
+    y: 0.5 * gravity * duration + (FLOOR - from.y) / duration,
     z: (to.z - from.z) / duration,
   }
-  const rebound = { x: velocity.x * 0.8, y: (G * duration - velocity.y) * 0.74, z: velocity.z * 0.8 }
+  const rebound = { x: velocity.x * 0.8, y: (gravity * duration - velocity.y) * 0.74, z: velocity.z * 0.8 }
   return [
-    { from, velocity, duration },
-    { from: { ...to, y: FLOOR }, velocity: rebound, duration: (2 * rebound.y) / G },
+    { from, velocity, duration, gravity },
+    { from: { ...to, y: FLOOR }, velocity: rebound, duration: (2 * rebound.y) / G, gravity: G },
   ]
 }
 
 function crossing(arc: Arc, descending: boolean) {
   const vy = arc.velocity.y
-  const discriminant = vy * vy + 2 * G * (arc.from.y - 1)
-  return (vy + (descending ? 1 : -1) * Math.sqrt(Math.max(0, discriminant))) / G
+  const discriminant = vy * vy + 2 * arc.gravity * (arc.from.y - 1)
+  return (vy + (descending ? 1 : -1) * Math.sqrt(Math.max(0, discriminant))) / arc.gravity
 }
 
 const newPlayer = (): Player => ({
@@ -175,10 +187,10 @@ const newMotion = () => ({
 
 // Work in the player's coordinate system so the collision hull stays aligned
 // with the racket on both ends of the court, including while running.
-function separation(seat: number, player: Player, ball: Vec) {
+function separation(seat: number, player: Player, ball: Vec, hand: number) {
   const head = strings(player)
   return {
-    x: (player.x - ball.x) * side(seat) * COURT.scaleX - head.x,
+    x: (player.x - ball.x) * side(seat) * COURT.scaleX - head.x * hand,
     y: ball.y - head.y,
     z: (player.z - ball.z) * side(seat) - head.z,
     forward: head.z,
@@ -210,12 +222,18 @@ function contact(a: Separation, b: Separation, cpu: boolean) {
 export class Game {
   readonly mode: Mode
   readonly seats: number[]
+  readonly story?: number
+  readonly legend: Legend
+  readonly hero?: Legend
+  readonly target: number
   humans: Set<number>
   difficulty: Difficulty
   players = Array.from({ length: 4 }, newPlayer)
   ball = { x: 0, y: 1, z: 0, visible: false }
   bounce: Ground | null = null
   score: [number, number] = [0, 0]
+  sets: [number, number] = [0, 0]
+  totals: [number, number] = [0, 0]
   phase: Phase = 'ready'
   time = 0
   turn = 0
@@ -236,14 +254,30 @@ export class Game {
   private transition = 0
   private flight?: Flight
   private startFaults = 0
+  private tendency = 0
 
-  constructor({ mode, humans, difficulty = 'normal', seed = 1 }: Options) {
+  constructor({ mode, humans, difficulty = 'normal', seed = 1, story, legend = 'vega', hero }: Options) {
     this.mode = mode
+    if (story !== undefined && (mode !== 'singles' || !Number.isInteger(story) || story < 1 || story > 7))
+      throw new RangeError('Story matches require a singles stage from 1 to 7')
+    this.story = story
+    this.legend = legend
+    // A rematch against your own unlocked champion uses the original player.
+    if (story && !(story === 7 && hero === legend)) this.hero = hero
+    this.target = story ? targetFor(story) : 7
     this.humans = humans
     this.difficulty = difficulty
     this.seed = seed >>> 0
     this.seats = mode === 'doubles' ? [0, 1, 2, 3] : mode === 'singles' ? [0, 2] : [0]
     this.reset()
+  }
+
+  leftHanded(seat: number) {
+    return (seat === 0 && this.hero === 'vega') || (seat === 2 && this.story === 7 && this.legend === 'vega')
+  }
+
+  private opponentFor(seat: number) {
+    return this.story && seat === 2 ? opponent(this.story, this.legend) : cpu[this.difficulty]
   }
 
   private random() {
@@ -268,6 +302,9 @@ export class Game {
 
   reset() {
     this.score = [0, 0]
+    this.totals = [0, 0]
+    this.sets = [0, 0]
+    this.tendency = 0
     this.time = this.streak = this.best = this.returns = this.attempts = this.faults = 0
     this.winner = -1
     this.events = []
@@ -296,7 +333,10 @@ export class Game {
     this.flight = undefined
     this.turn++
     this.clearReceiver()
+    // Leave the completed set on screen through the point celebration.
+    if (this.story === 7 && this.score.includes(this.target)) this.score = [0, 0]
     this.server = serverFor(this.mode, this.points)
+    if (this.story === 7 && (this.sets[0] + this.sets[1]) % 2) this.server ^= 2
     this.startFaults = this.faults
     this.rally = 0
     this.bounce = null
@@ -355,7 +395,8 @@ export class Game {
     this.motion[this.server].cpuAt = this.time + 0.42
     if (player.swing < 0) player.style = 'serve'
     const sign = side(this.server)
-    Object.assign(this.ball, { x: player.x + (sign * 0.38) / COURT.scaleX, y: 1.1, z: player.z - sign * 0.4 })
+    const toss = this.leftHanded(this.server) ? -0.38 : 0.38
+    Object.assign(this.ball, { x: player.x + (sign * toss) / COURT.scaleX, y: 1.1, z: player.z - sign * 0.4 })
   }
 
   /** One physical gesture drives one animated stroke. The receiver chooses
@@ -558,7 +599,7 @@ export class Game {
 
   private cpuStroke(seat: number) {
     this.motion[seat].cpuAt = Infinity
-    const power = clamp(cpu[this.difficulty].pace + (this.random() - 0.5) * 0.38)
+    const power = clamp(this.opponentFor(seat).pace + (this.random() - 0.5) * 0.38)
     this.playStroke(seat, power)
   }
 
@@ -578,16 +619,34 @@ export class Game {
       this.best = Math.max(this.best, this.streak)
     }
     const pace = 0.45 + power * 0.55
+    const stage = seat === 2 && !this.humans.has(seat) ? this.story : undefined
+    let spin = 0
     let x: number, z: number, duration: number
     if (serving) {
-      x = -serviceLane(seat, this.points) * (1.25 + pace * 1.35)
-      z = -sign * (3.95 + pace * 1.96)
-      duration = 1.23 - pace * 0.28
+      const serve = stage && tourServe(stage, this.legend, power, this.random())
+      x = -serviceLane(seat, this.points) * (serve ? serve.width : 1.25 + pace * 1.35)
+      z = -sign * (serve ? serve.depth : 3.95 + pace * 1.96)
+      duration = serve ? serve.duration : 1.23 - pace * 0.28
       // CPU service errors go through the same net and line calls as any ball.
       if (!this.humans.has(seat) && this.random() < 0.025) {
         if (this.random() < 0.5) x = Math.sign(x) * (COURT.singles + 0.32)
         else duration = 0.39
       }
+    } else if (stage) {
+      const shot = tourReturn(
+        stage,
+        this.legend,
+        power,
+        this.ball.z,
+        this.players[0].x,
+        this.players[seat].style === 'forehand',
+        this.random(),
+        this.random(),
+      )
+      x = shot.x
+      z = shot.z
+      duration = shot.duration
+      spin = shot.spin
     } else if (phone) {
       const width = this.mode === 'doubles' ? COURT.doubles : COURT.singles
       const aim = 0.56 * sweepDirection
@@ -607,13 +666,13 @@ export class Game {
     }
     this.turn++
     this.clearReceiver()
-    this.launch(seat, { x, z }, duration, serving)
+    this.launch(seat, { x, z }, duration, serving, spin)
   }
 
-  private launch(striker: number, to: Ground, duration: number, serve: boolean) {
+  private launch(striker: number, to: Ground, duration: number, serve: boolean, spin = 0) {
     this.phase = 'flight'
     const from = { x: this.ball.x, y: this.ball.y, z: this.ball.z }
-    const [first, rebound] = trajectory(from, to, duration)
+    const [first, rebound] = trajectory(from, to, duration, spin)
     const netTime = -from.z / first.velocity.z
     const crossingNet = sample(first, netTime)
     const netHeight = COURT.net + 0.15 * (crossingNet.x / COURT.doubles) ** 2
@@ -638,8 +697,12 @@ export class Game {
       if (side(s) !== incoming) {
         const p = this.players[s]
         const doubles = this.mode === 'doubles'
-        const x = doubles ? (Math.sign(p.x) || 1) * 2.65 : 0
-        const z = side(s) * (doubles && Math.abs(p.z) < 7.8 ? 5.1 : 10.45)
+        let x = doubles ? (Math.sign(p.x) || 1) * 2.65 : 0
+        let z = side(s) * (doubles && Math.abs(p.z) < 7.8 ? 5.1 : 10.45)
+        if (s === 2 && !this.humans.has(s)) {
+          if (this.story === 4 && !serve) z = -5.65
+          if (this.story === 6) x = this.tendency * 1.55
+        }
         this.motion[s] = { ...this.motion[s], x, z, moveAt: this.time + (s === striker ? 0.23 : 0) }
       }
     }
@@ -656,13 +719,14 @@ export class Game {
       const direction = side(s)
       if (f.serve && defending.length === 2 && (s % 2 ? 1 : -1) === serviceLane(this.server, this.points))
         continue
-      const delay = this.humans.has(s) ? 0.065 : cpu[this.difficulty].reaction
+      const delay = this.humans.has(s) ? 0.065 : this.opponentFor(s).reaction
+      const hand = this.leftHanded(s) ? -1 : 1
       const volley = f.striker !== -1 && !f.serve && Math.abs(p.z) < 7.8
       for (const t of volley ? [volleyAt, afterBounce] : [afterBounce]) {
         const isVolley = t === volleyAt
         const spot = isVolley ? sample(f.first, t) : sample(f.rebound, t - f.first.duration)
         if (isVolley && direction * spot.z < 2) continue
-        const lateral = (spot.x - p.x) * direction
+        const lateral = (spot.x - p.x) * direction * hand
         const shot =
           this.motion[s].phone && Math.abs(lateral) <= 0.6
             ? 'centre'
@@ -672,7 +736,7 @@ export class Game {
                 ? 'volley'
                 : 'forehand'
         const head = reach(shot)
-        const x = spot.x + (direction * head.x) / COURT.scaleX
+        const x = spot.x + (direction * head.x * hand) / COURT.scaleX
         const z = spot.z + direction * head.z
         const travel = distance(p, { x, z })
         const spare = t - delay - travel / RUN
@@ -706,7 +770,14 @@ export class Game {
     // A CPU can misread the bounce and commit to a stroke too far in front.
     // Its racket still has to get to the ball, just like a human's.
     const pressure = clamp((this.rally - 4) / 14) * 0.22
-    const risk = cpu[this.difficulty].error * (this.rally < 3 ? 0.45 : 1) + pressure
+    let risk = this.opponentFor(chosen).error * (this.rally < 3 ? 0.45 : 1) + pressure
+    if (this.story === 6 && chosen === 2 && !f.serve) {
+      // Anticipate repeated directions using only earlier strokes. Changing
+      // sides wrong-foots Leo. Include the read in the rollback snapshots.
+      const lane = Math.sign(f.rebound.from.x)
+      risk *= 1 - 0.65 * this.tendency * lane
+      this.tendency = 0.6 * this.tendency + 0.4 * lane
+    }
     const rushed = !this.humans.has(chosen) && this.random() < risk
     this.motion[chosen].cpuAt = this.contactTime - (rushed ? 0.43 : 0.14)
   }
@@ -809,6 +880,14 @@ export class Game {
     this.faults = 0
     const team = 1 - teamOf(loser)
     this.score[team]++
+    const won = this.story ? this.score[team] === this.target : hasWon(this.score[team], this.score[1 - team])
+    if (this.story) {
+      this.totals[team]++
+      if (won) {
+        this.sets[team]++
+        if (this.story === 7) reason = 'Set ' + (this.sets[0] + this.sets[1])
+      }
+    }
     const champion =
       this.flight && teamOf(this.flight.striker) === team
         ? this.flight.striker
@@ -820,7 +899,7 @@ export class Game {
       this.motion[s].followUp = undefined
       Object.assign(this.players[s], { style: 'cheer', swing: -1, prep: 0, blendFrom: undefined })
     }
-    if (hasWon(this.score[team], this.score[1 - team])) {
+    if (won && (this.story !== 7 || this.sets[team] === 2)) {
       this.winner = team
       this.phase = 'over'
       this.emit('over', champion, 'Match won', 0, team)
@@ -830,9 +909,10 @@ export class Game {
   private tick(dt: number) {
     const seat = this.receiver
     const player = this.players[seat]
+    const hand = this.leftHanded(seat) ? -1 : 1
     const previous =
       this.flight && player && player.swing >= 0 && !this.motion[seat].phone
-        ? separation(seat, player, this.ball)
+        ? separation(seat, player, this.ball, hand)
         : undefined
     this.time += dt
     this.move(dt)
@@ -856,7 +936,7 @@ export class Game {
       this.travel(this.flight)
       if (player && this.motion[seat].phone) return this.assistedReturn(seat)
       if (!this.flight || !previous || player.swing < 0 || (this.flight.serve && !this.flight.bounced)) return
-      if (contact(previous, separation(seat, player, this.ball), !this.humans.has(seat))) this.strike()
+      if (contact(previous, separation(seat, player, this.ball, hand), !this.humans.has(seat))) this.strike()
     }
   }
 

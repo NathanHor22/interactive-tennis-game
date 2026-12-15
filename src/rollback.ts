@@ -71,6 +71,9 @@ export class Rollback {
   get score() {
     return this.frames[0]?.before.score ?? this.game.score
   }
+  get sets() {
+    return this.frames[0]?.before.sets ?? this.game.sets
+  }
 
   private tickAt(ms: number) {
     return Math.floor(((ms - this.epoch) * HZ) / 1000 + 1e-7)
