@@ -3,5 +3,7 @@ dist/
 test-results/
 *.blend[0-9]*
 .env*
+.dev.vars*
+.wrangler/
 *.log
 .DS_Store

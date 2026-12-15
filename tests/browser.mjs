@@ -63,11 +63,16 @@ const returns = (tv, n) => tv.locator('.drill span').filter({ hasText: new RegEx
 async function delayTracking(phone) {
   // Delay only the live samples. Keep the relay clock and heartbeat intact.
   await phone.evaluate(() => {
+    window.delayedPoses = {}
     const send = WebSocket.prototype.send
     WebSocket.prototype.send = function (packet) {
-      if (JSON.parse(packet).type !== 'pose') return send.call(this, packet)
+      const { type, seq, at } = JSON.parse(packet)
+      if (type !== 'pose') return send.call(this, packet)
+      const start = performance.now()
       setTimeout(() => {
-        if (this.readyState === WebSocket.OPEN) send.call(this, packet)
+        if (this.readyState !== WebSocket.OPEN) return
+        window.delayedPoses[seq] = { at, elapsed: performance.now() - start }
+        send.call(this, packet)
       }, 180)
     }
   })
@@ -140,25 +145,29 @@ async function waitForPose(poses, matches, description) {
 }
 
 test('production display and controllers', { timeout: 180_000 }, async (t) => {
-  assert.ok(
-    existsSync(new URL('../dist/index.html', import.meta.url)),
-    'Run npm run build before browser tests',
-  )
-  const config = {}
-  const server = createGameServer(config)
-  server.listen(0, '127.0.0.1')
-  await once(server, 'listening')
-  const origin = (config.joinOrigin = 'http://127.0.0.1:' + server.address().port)
-  let browser
-  t.after(async () => {
-    await browser?.close()
-    server.closeAllConnections()
-    server.close()
-  })
+  let origin
+  if (process.env.TEST_ORIGIN) {
+    origin = new URL(process.env.TEST_ORIGIN).origin
+  } else {
+    assert.ok(
+      existsSync(new URL('../dist/index.html', import.meta.url)),
+      'Run npm run build before browser tests',
+    )
+    const config = {}
+    const server = createGameServer(config)
+    server.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    origin = config.joinOrigin = 'http://127.0.0.1:' + server.address().port
+    t.after(() => {
+      server.closeAllConnections()
+      server.close()
+    })
+  }
   // The canvas fallback allows these input/relay tests on GPU-less CI.
   const args = process.env.TEST_WEBGL ? [] : ['--disable-webgl']
   const channel = existsSync(chromium.executablePath()) ? undefined : 'chrome'
-  browser = await chromium.launch({ channel, args })
+  const browser = await chromium.launch({ channel, args })
+  t.after(() => browser.close())
   const errors = []
   async function screen(sub, phone = false) {
     const page = await browser.newPage({
@@ -205,7 +214,7 @@ test('production display and controllers', { timeout: 180_000 }, async (t) => {
     tv.on('websocket', (socket) => {
       socket.on('framereceived', ({ payload }) => {
         const packet = JSON.parse(payload)
-        if (packet.type === 'pose') poses.push({ ...packet, age: Date.now() - packet.at })
+        if (packet.type === 'pose') poses.push(packet)
         if (packet.type === 'swing') swings.push(packet)
       })
       socket.on('framesent', ({ payload }) => {
@@ -274,8 +283,11 @@ test('production display and controllers', { timeout: 180_000 }, async (t) => {
     assert.equal(await tv.locator('[data-link="direct"]').count(), 0)
     const moving = poses.filter(({ pose }) => pose?.power > 0.12)
     assert.ok(moving.length >= 6, 'motion produced a stream of live samples')
+    // Hosted timestamps use the relay clock, which can differ from the test
+    // machine's wall clock. Verify the delay on the sender and match by seq.
+    const delayed = await phone.evaluate(() => window.delayedPoses)
     assert.ok(
-      moving.every((s) => s.age >= 150 && s.seat === 0),
+      moving.every((s) => s.seat === 0 && delayed[s.seq]?.at === s.at && delayed[s.seq].elapsed >= 150),
       'samples retained their seat and pre-delay timestamps',
     )
     assert.ok(

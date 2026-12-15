@@ -4,17 +4,10 @@ A shared-screen 3D browser game for one to four players. The host displays the c
 
 ## Play with phones
 
-Use Node.js 22.13 or later. Run these commands in the project directory.
-
-```sh
-npm ci
-npm run play
-```
-
-Open the printed local court link on the computer connected to your display. The launcher downloads Cloudflare's tunnel executable on first use, starts the production game on loopback and opens a **temporary public HTTPS link** to that server. People with that link can open the game. Only compiled game assets, the health check and room service are served. Keep the process running and press Ctrl+C to close it. The link changes on each run.
+[Open Rally Rush Tennis](https://rally-rush-tennis.nathanhor22.workers.dev) on the screen everyone will watch. Keep that tab open during the match. Cloudflare hosts the game and connects the phones, so you can turn off the computer you used to deploy it. Bookmark the game link. Each room has its own temporary QR code.
 
 1. Choose **Practice**, **Singles** or **Doubles** on the display. The QR code also works before choosing a format. Click the code to enlarge it or copy the invitation.
-2. Scan it on each phone. If scanning is unavailable, open the printed HTTPS join page and enter the six-character room code. Each person needs to see the same court. Separate Wi-Fi networks and mobile data work if all devices can reach the service. On the same Wi-Fi as the display, phones usually also connect directly for lower delay. The lobby then shows **Direct** next to that player.
+2. Scan it on each phone. If scanning is unavailable, open the [phone join page](https://rally-rush-tennis.nathanhor22.workers.dev/join) and enter the six-character room code. Separate Wi-Fi networks and mobile data work if all devices can reach the service. On the same Wi-Fi as the display, phones usually also connect directly for lower delay. The lobby then shows **Direct** next to that player.
 3. Choose an athlete and a free position. In doubles, players on the same end are partners. Open positions go to CPUs. To combine keyboard and phone players, leave P1 open for the keyboard.
 4. Tap **Enable motion** once and allow sensor access. Hold still in your usual racket grip to set the centre. You can hold the phone upright or tilt it forward, even nearly flat. When tilted, point its top edge toward the court. Use **Recenter** in your playing position if you change grip. Keep a firm hold and leave space around you.
 5. Start on the display. Swing once to serve. When the ball approaches, a short swing in either direction, a vertical flick or a forward block works. The character runs into position and picks a forehand, backhand or centre block. You can use the same gesture for all three. Bring your phone back to your starting grip naturally as the player finishes the stroke.
@@ -32,10 +25,26 @@ Keep the controller page visible and the phone unlocked. A reload tries to resum
 
 ## Development and hosting
 
+Use Node.js 22.13 or later and run `npm ci` in the project directory.
+
+### Cloudflare deployment
+
+Run `npx wrangler login` with the account that owns the game, then `npm run deploy`. This checks the Worker, builds the game and publishes the assets and WebSocket service together. Deploying again with the same Worker name and account keeps the same game URL. A Git push alone does not deploy a release.
+
+The Worker routes displays and controllers to a shared Durable Object over `/ws`. The room code arrives after the socket opens, so both devices use the same registry even on different networks. The display runs the 120 Hz simulation and 350 ms rollback for both direct and relayed input. Active rooms live in memory and may end when the Worker restarts or a new release is deployed. Start a new room by reopening the game.
+
+To test a deployment, set `TEST_ORIGIN` to its HTTPS origin and run `npm run test:browser`. This creates temporary rooms on that deployment. With no override the suite serves the local build.
+
+### Local play
+
+Run `npm run play` and open the printed local court link. The launcher downloads Cloudflare's tunnel executable on first use, starts the production game on loopback and opens a temporary public HTTPS link for phones. Use the QR code or join address from that session. Keep the process running while playing and press Ctrl+C to close it. The temporary link changes on each run.
+
 | Command                                        | Purpose                                                          |
 | ---------------------------------------------- | ---------------------------------------------------------------- |
 | `npm run dev`                                  | Vite with a local WebSocket relay on port 8787                   |
 | `npm run build`                                | Strict TypeScript checks and a production build in `dist/`       |
+| `npm run check:worker`                         | Type-check the Cloudflare Worker and shared room logic           |
+| `npm run deploy`                               | Build and publish the game and room service to Cloudflare        |
 | `npm start`                                    | HTTP and WebSockets on port 3000 with no tunnel                  |
 | `npm run play`                                 | Production game plus a temporary HTTPS tunnel                    |
 | `npm test`                                     | Match, motion and networking tests                               |
@@ -46,7 +55,7 @@ The browser tests use installed Chrome or Playwright Chromium (`npx playwright i
 
 Local HTTP works for keyboard and tap controls. A LAN IP over plain HTTP generally lacks [motion sensor access](https://developer.mozilla.org/en-US/docs/Web/API/DeviceMotionEvent). The phone requests access from a user gesture. [Vibration](https://developer.mozilla.org/en-US/docs/Web/API/Navigator/vibrate) and screen wake lock depend on the device. [Cloudflare Quick Tunnels](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/) are temporary and have no uptime guarantee.
 
-For persistent hosting, use the Dockerfile or run `npm run build` followed by `npm start` behind an HTTPS proxy with WebSocket upgrades at `/ws`. Use a single process because room state lives in memory. Preserve the Host header or configure `JOIN_ORIGIN` as the public HTTPS origin without a path. The `PORT` environment variable changes the listening port. `HOST` configures the normal server bind address. With `JOIN_ORIGIN` set, the play launcher skips tunnel creation and expects your existing proxy to reach its loopback port.
+For self-hosting, use the Dockerfile or run `npm run build` followed by `npm start` behind an HTTPS proxy with WebSocket upgrades at `/ws`. Use a single process because room state lives in memory. Preserve the Host header or configure `JOIN_ORIGIN` as the public HTTPS origin without a path. The `PORT` environment variable changes the listening port. `HOST` configures the normal server bind address. With `JOIN_ORIGIN` set, the play launcher skips tunnel creation and expects your existing proxy to reach its loopback port.
 
 ## How it works
 
