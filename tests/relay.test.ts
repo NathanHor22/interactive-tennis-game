@@ -51,30 +51,6 @@ async function start(t: TestContext, config: RelayOptions = {}) {
 }
 
 const bounded = { timeout: 8000 }
-test('the local server supports browser probes and partial startup video requests', bounded, async (t) => {
-  const { origin } = await start(t)
-  for (const format of ['mp4', 'webm']) {
-    const url = origin + '/public/brand/synapze.' + format
-    const head = await fetch(url, { method: 'HEAD' })
-    assert.equal(head.headers.get('content-type'), 'video/' + format)
-    const size = Number(head.headers.get('content-length'))
-    assert.ok(size > 1000)
-    for (const [range, start, end] of [
-      ['0-1', 0, 1],
-      ['-8', size - 8, size - 1],
-      [size - 3 + '-', size - 3, size - 1],
-    ] as const) {
-      const res = await fetch(url, { headers: { Range: 'bytes=' + range } })
-      assert.equal(res.status, 206)
-      assert.equal(res.headers.get('content-range'), `bytes ${start}-${end}/${size}`)
-      assert.equal((await res.arrayBuffer()).byteLength, end - start + 1)
-    }
-    const bad = await fetch(url, { headers: { Range: 'bytes=' + size + '-' } })
-    assert.equal(bad.status, 416)
-    assert.equal(bad.headers.get('content-range'), 'bytes */' + size)
-  }
-})
-
 test('story keeps one controller across stages and reserves the rival for the CPU', bounded, async (t) => {
   const game = await start(t)
   const host = await game.host('story')

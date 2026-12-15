@@ -1,6 +1,5 @@
 import { DurableObject } from 'cloudflare:workers'
 import { createRooms } from '../server/rooms.ts'
-import { serveVideo } from './video.ts'
 
 interface Env {
   ASSETS: Fetcher
@@ -13,8 +12,6 @@ export default {
     if (request.method !== 'GET' && request.method !== 'HEAD')
       return new Response('Method not allowed', { status: 405, headers: { Allow: 'GET, HEAD' } })
     if (url.pathname === '/health') return Response.json({ ok: true })
-    if (url.pathname === '/brand/synapze.mp4' || url.pathname === '/brand/synapze.webm')
-      return env.ASSETS.fetch(request).then((asset) => serveVideo(request, asset))
     if (url.pathname === '/ws') {
       if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket')
         return new Response('WebSocket required', { status: 426 })

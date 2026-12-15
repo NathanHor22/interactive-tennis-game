@@ -4,7 +4,6 @@ import { createServer } from 'node:http'
 import { extname, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { attachRelay, type RelayOptions } from './relay.ts'
-import { mediaRange } from './media.ts'
 
 const defaultRoot = fileURLToPath(new URL('../dist', import.meta.url))
 const types: Record<string, string> = {
@@ -25,8 +24,6 @@ const types: Record<string, string> = {
   '.woff2': 'font/woff2',
   '.ogg': 'audio/ogg',
   '.mp3': 'audio/mpeg',
-  '.mp4': 'video/mp4',
-  '.webm': 'video/webm',
   '.wav': 'audio/wav',
 }
 
@@ -74,25 +71,16 @@ export function createGameServer(options: RelayOptions & { distDir?: string | nu
         res.writeHead(404).end()
         return
       }
-      // Safari probes an MP4 with a short range before requesting the film.
-      const video = mime.startsWith('video/')
-      if (video) res.setHeader('Accept-Ranges', 'bytes')
-      const range = video && req.method === 'GET' ? mediaRange(req.headers.range, info.size) : undefined
-      if (range === 'unsatisfiable') {
-        res.writeHead(416, { 'Content-Range': 'bytes */' + info.size }).end()
-        return
-      }
-      if (range) res.setHeader('Content-Range', `bytes ${range.start}-${range.end}/${info.size}`)
-      res.writeHead(range ? 206 : 200, {
+      res.writeHead(200, {
         'Content-Type': mime,
-        'Content-Length': range ? range.end - range.start + 1 : info.size,
+        'Content-Length': info.size,
         'Cache-Control': path.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache',
       })
       if (req.method === 'HEAD') {
         res.end()
         return
       }
-      const stream = createReadStream(file, range)
+      const stream = createReadStream(file)
       stream.on('error', () => res.destroy())
       res.on('close', () => stream.destroy())
       stream.pipe(res)

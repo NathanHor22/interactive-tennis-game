@@ -1,104 +1,85 @@
 import './startup.css'
+import './splash/splash.css'
+import { ident, unlockAudio } from './splash/ident'
 
-// Run only at display boot. The host can connect and prepare the QR code
-// behind the film without receiving the input that skips it.
-export function startIntro() {
+// Same layout and timeline as Junk Toss's Splash, mounted without React.
+const HOLD_MS = 3900
+const EXIT_MS = 750
+
+/** [left edge, width] in logo pixels (2180 wide), then pop time in seconds. */
+const LETTERS = [
+  [0, 246, 0.35],
+  [290, 286, 0.6],
+  [618, 286, 0.85],
+  [947, 320, 1.4],
+  [1310, 286, 1.48],
+  [1640, 250, 1.56],
+  [1934, 246, 1.64],
+]
+
+function logo() {
+  const letters = LETTERS.map(
+    ([x, w, at]) =>
+      `<span class="sp-letter" style="left:${(x / 2180) * 100}%;width:${(w / 2180) * 100}%;background-position-x:${(x / (2180 - w)) * 100}%;background-size:${(2180 / w) * 100}% 100%;animation-delay:${at}s"></span>`,
+  ).join('')
+  return `<div class="sp-logo">${letters}<i class="sp-dot sp-dot-top"></i><i class="sp-dot sp-dot-low"></i><span class="sp-gloss"></span><span class="sp-ball"><i></i></span></div>`
+}
+
+export function startIntro(host: Promise<unknown>) {
   const app = document.querySelector<HTMLElement>('#app')!
-  const screen = document.createElement('button')
-  screen.id = 'startup'
-  screen.type = 'button'
-  screen.setAttribute('aria-label', 'Skip intro — A Synapze production')
-  screen.innerHTML =
-    '<span class="skip">Skip <svg width="15" height="14" viewBox="0 0 15 14" fill="currentColor" aria-hidden="true"><path d="M1 1l9 6-9 6zm11 0h2v12h-2z"/></svg></span>'
+  const splash = document.createElement('div')
+  splash.className = 'splash is-wait'
+  splash.setAttribute('role', 'img')
+  splash.setAttribute('aria-label', 'A Synapze production')
+  const mark = logo()
+  splash.innerHTML = `<div class="sp-glow"></div><div class="sp-rig"><span class="sp-a">A</span>${mark}<div class="sp-mirror">${mark}</div><span class="sp-ring"></span><span class="sp-glint"></span><span class="sp-production">Production</span></div>`
   app.inert = true
-  document.body.append(screen)
+  document.body.append(splash)
 
-  const events = new AbortController()
-  const { signal } = events
-  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches
-  let movie: HTMLVideoElement | undefined
   let timer: number
+  const input = new AbortController()
+  const { signal } = input
 
-  function stopMovie() {
-    if (!movie) return
-    movie.pause()
-    movie.removeAttribute('src')
-    movie.load()
-    movie.remove()
-    movie = undefined
-  }
-
-  function finish(skip = false) {
+  // Hold the ident until the title behind the iris has mounted.
+  async function leave() {
+    await host
     if (signal.aborted) return
-    events.abort()
+    input.abort()
     clearTimeout(timer)
-    stopMovie()
+    splash.className = 'splash is-out'
     app.inert = false
-    if (skip || reduce) screen.remove()
-    else {
-      screen.inert = true
-      screen.classList.add('leaving')
-      window.setTimeout(() => screen.remove(), 260)
-    }
+    window.setTimeout(() => splash.remove(), EXIT_MS)
   }
 
-  screen.addEventListener(
-    'click',
-    (e) => {
-      e.stopPropagation()
-      finish(true)
-    },
-    { signal },
-  )
+  function skip() {
+    unlockAudio()
+    void leave()
+  }
+
+  splash.addEventListener('pointerdown', skip, { signal })
+  // Touch browsers can synthesize a click on the newly revealed menu.
+  // Keep this handler through the iris even after pointerdown skipped it.
+  splash.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false })
   window.addEventListener(
     'keydown',
     (e) => {
-      if (e.ctrlKey || e.metaKey || e.altKey || ['Tab', 'Shift', 'Control', 'Alt', 'Meta'].includes(e.key))
-        return
+      if (e.ctrlKey || e.metaKey || e.altKey || /^F\d+$/.test(e.key)) return
       e.preventDefault()
-      e.stopPropagation()
-      finish(true)
+      e.stopImmediatePropagation()
+      if (!e.repeat) skip()
     },
     { capture: true, signal },
   )
 
-  function still() {
-    if (signal.aborted || screen.querySelector('.still')) return
-    clearTimeout(timer)
-    stopMovie()
-    screen.insertAdjacentHTML(
-      'afterbegin',
-      '<span class="still">A<img src="/brand/synapze-logo.png" alt="Synapze">Production</span>',
-    )
-    timer = window.setTimeout(() => finish(), 750)
-  }
-
-  if (reduce) return still()
-  const video = document.createElement('video')
-  movie = video
-  video.playsInline = true
-  video.disablePictureInPicture = true
-  video.setAttribute('aria-hidden', 'true')
-  video.addEventListener('ended', () => finish(), { signal })
-  video.addEventListener('error', still, { signal })
-  // A stalled download or decoder must never leave the court inaccessible.
-  timer = window.setTimeout(still, 1600)
-  video.addEventListener(
-    'playing',
-    () => {
-      clearTimeout(timer)
-      timer = window.setTimeout(() => finish(), 4400)
-    },
-    { once: true, signal },
-  )
-  screen.prepend(video)
-  video.src = video.canPlayType('video/mp4; codecs="avc1.64002a, mp4a.40.2"')
-    ? '/brand/synapze.mp4'
-    : '/brand/synapze.webm'
-  void video.play().catch((error) => {
-    if (!movie) return
-    if (error.name !== 'NotAllowedError') return still()
-    video.muted = true
-    void video.play().catch(still)
-  })
+  const img = new Image()
+  img.src = '/synapze.webp'
+  void img
+    .decode()
+    .catch(() => {})
+    .then(() => {
+      if (signal.aborted) return
+      splash.className = 'splash is-play'
+      void ident()
+      timer = window.setTimeout(leave, HOLD_MS)
+    })
 }

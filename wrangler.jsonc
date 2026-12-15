@@ -8,7 +8,6 @@
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
-    "run_worker_first": ["/brand/synapze.mp4", "/brand/synapze.webm"],
   },
   "durable_objects": {
     "bindings": [{ "name": "COURTS", "class_name": "CourtRelay" }],

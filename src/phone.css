@@ -243,7 +243,7 @@
   color: var(--sun);
 }
 @media (prefers-reduced-motion: reduce) {
-  *,
+  :where(:not(.splash)),
   *::after,
   *::before {
     animation: none !important;

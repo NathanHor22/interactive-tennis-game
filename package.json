@@ -13,7 +13,6 @@
     "deploy": "npm run check:worker && npm run build && wrangler deploy",
     "start": "tsx server/index.ts",
     "play": "npm run build && tsx scripts/play.ts",
-    "render:intro": "node scripts/ident-sound.mjs && node scripts/render-intro.mjs",
     "test": "node --import tsx --test tests/*.test.ts",
     "test:intro": "node --import tsx tests/intro-browser.mjs",
     "test:story": "node --import tsx tests/story-browser.mjs",

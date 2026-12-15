@@ -11,7 +11,4 @@ import './phone.css'
 import { startIntro } from './startup'
 
 if (location.pathname.replace(/\/$/, '') === '/join') void import('./phone')
-else {
-  startIntro()
-  void import('./host')
-}
+else startIntro(import('./host'))
