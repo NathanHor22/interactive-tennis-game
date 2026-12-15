@@ -1,6 +1,7 @@
 /** Shared wire types. No Node dependencies, so clients can import this directly. */
-export type Mode = 'practice' | 'singles' | 'doubles'
+export type Mode = 'practice' | 'singles' | 'doubles' | 'story'
 export const SEATS: Record<Mode, number[]> = {
+  story: [0],
   practice: [0],
   singles: [0, 2],
   doubles: [0, 2, 1, 3],

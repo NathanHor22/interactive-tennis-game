@@ -14,6 +14,7 @@
     "start": "tsx server/index.ts",
     "play": "npm run build && tsx scripts/play.ts",
     "test": "node --import tsx --test tests/*.test.ts",
+    "test:story": "node --import tsx tests/story-browser.mjs",
     "test:browser": "node --import tsx tests/browser.mjs"
   },
   "dependencies": {

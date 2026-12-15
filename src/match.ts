@@ -6,6 +6,7 @@ import { $, colors, names, portrait, seatName, toast } from './ui'
 import type { Link } from './link'
 import type { Court } from './court'
 import type { FlatCourt } from './fallback'
+import { chapter, storyLineup, type TourMatch } from './tour'
 
 type Field = Court | FlatCourt
 let field: Promise<Field> | undefined
@@ -61,20 +62,24 @@ export class Match {
     difficulty: Difficulty,
     private onEnd: () => void,
     private poses: ReadonlyMap<number, RacketPose>,
+    readonly story?: TourMatch,
   ) {
-    this.chars = lineup(room)
+    this.chars = story ? storyLineup(lineup(room), story) : lineup(room)
     this.me = room.players.find((p) => p.local)?.seat
     const humans = (this.pending = new Set(
       room.players.filter((p) => p.connected && p.ready).map((p) => p.seat),
     ))
     const g = (this.game = new Game({
-      mode: room.mode,
+      mode: room.mode === 'story' ? 'singles' : room.mode,
+      story: story?.level,
+      legend: story?.legend,
+      hero: story?.gear.champion,
       humans,
       difficulty,
       seed: Math.floor(Math.random() * 2 ** 31),
     }))
     this.timeline = new Rollback(g, performance.now())
-    this.view.bind(g, this.chars)
+    this.view.bind(g, this.chars, story?.gear)
     this.view.canvas.setAttribute('aria-label', 'Tennis court')
     this.view.canvas.id = 'playfield'
     element.prepend(this.view.canvas)
@@ -107,7 +112,10 @@ export class Match {
   private refreshScores() {
     const g = this.game
     const score = this.timeline.score
-    const scoreKey = [...score, g.streak, g.best, g.returns, g.server, g.attempts, ...g.humans].join(',')
+    const sets = this.timeline.sets
+    const scoreKey = [...score, ...sets, g.streak, g.best, g.returns, g.server, g.attempts, ...g.humans].join(
+      ',',
+    )
     if (scoreKey === this.lastScore) return
     this.lastScore = scoreKey
     for (const s of g.seats) {
@@ -122,17 +130,21 @@ export class Match {
         .map(([l, n]) => `<span>${l} <b>${n}</b></span>`)
         .join('')}</div>`
     } else {
-      this.scores.innerHTML = [0, 1]
-        .map(
-          (team) =>
-            `<div class="score" style="--team:${team ? '#ffad65' : '#70e4ff'}"><div>${g.seats
-              .filter((s) => s >> 1 === team)
-              .map((s) => portrait(this.chars[s]))
-              .join(
-                '',
-              )}</div><strong>${this.title(team)}</strong>${g.server >> 1 === team ? '<img src="/ball.svg" alt="Serving"/>' : ''}<b>${score[team]}</b></div>`,
-        )
-        .join('')
+      this.scores.innerHTML =
+        (g.story
+          ? `<div class="set-strip">Stage ${g.story} · ${chapter(g.story, g.legend).place} · ${g.story === 7 ? 'Sets ' + sets.join('–') : 'First to ' + g.target}</div>`
+          : '') +
+        [0, 1]
+          .map(
+            (team) =>
+              `<div class="score" style="--team:${team ? '#ffad65' : '#70e4ff'}"><div>${g.seats
+                .filter((s) => s >> 1 === team)
+                .map((s) => portrait(this.chars[s]))
+                .join(
+                  '',
+                )}</div><strong>${this.title(team)}</strong>${g.server >> 1 === team ? '<img src="/ball.svg" alt="Serving"/>' : ''}<b>${score[team]}</b></div>`,
+          )
+          .join('')
     }
   }
   players(room: Room) {
@@ -278,7 +290,7 @@ export class Match {
     this.game.reset()
     this.idleAfter = Infinity
     this.tipEnd = -1
-    this.view.bind(this.game, this.chars)
+    this.view.bind(this.game, this.chars, this.story?.gear)
     this.resume()
     this.view.draw(this.game)
     this.hud()

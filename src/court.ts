@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { createAthlete, type Athlete } from './athletes'
 import { COURT, type Game, type GameEvent } from './game'
 import { colors } from './ui'
+import type { Gear } from './tour'
 import { TRAIL_SAMPLES, strokeTrail, type RacketFrame } from './lead'
 
 const X = COURT.scaleX
@@ -398,17 +399,30 @@ export class Court {
       this.particles.push({ m, v: new T.Vector3() })
     }
   }
-  async load() {
-    this.players = await Promise.all([0, 1, 2, 3].map(createAthlete))
-    this.players.forEach((p, id) => {
-      this.scene.add(p.root)
-      this.sweeps.push(racketTrail(p.root, colors[id]))
-      const guide = occludedRacket()
-      p.root.getObjectByName('HandR')!.add(guide)
-      this.guides.push(guide)
-    })
+  private loading = new Map<number, Promise<void>>()
+  async load(ids = [0, 1, 2, 3]) {
+    await Promise.all(
+      ids.map((id) => {
+        if (this.players[id]) return
+        const existing = this.loading.get(id)
+        if (existing) return existing
+        const pending = createAthlete(id)
+          .then((p) => {
+            this.players[id] = p
+            p.root.visible = false
+            this.scene.add(p.root)
+            this.sweeps[id] = racketTrail(p.root, colors[id])
+            const guide = occludedRacket()
+            p.root.getObjectByName('HandR')!.add(guide)
+            this.guides[id] = guide
+          })
+          .finally(() => this.loading.delete(id))
+        this.loading.set(id, pending)
+        return pending
+      }),
+    )
   }
-  showcase(id: number, t: number, swing: number, frame?: RacketFrame) {
+  showcase(id: number, t: number, swing: number, frame?: RacketFrame, gear?: Gear) {
     const tracked = frame?.pose
     const player = this.players[id]
     if (this.featured !== player) {
@@ -422,6 +436,8 @@ export class Court {
     this.camera.lookAt(tracked ? 0 : -0.1, 1, 0)
     this.camera.updateProjectionMatrix()
     player.root.visible = true
+    player.setGear(gear)
+    player.root.scale.x = 1
     this.guides[id].visible = false
     this.sweeps[id](frame && !this.reduced ? { path: frame.path, power: frame.pose.power } : undefined)
     player.root.rotation.y = tracked ? -0.08 : -0.29 + (this.reduced ? 0 : 0.1 * Math.sin(t))
@@ -438,7 +454,7 @@ export class Court {
     this.gl.setClearColor(0, 0)
     this.gl.render(this.dressing, this.camera)
   }
-  bind(game: Game, chars: number[]) {
+  bind(game: Game, chars: number[], gear?: Gear) {
     if (this.featured) {
       this.scene.add(this.featured.root)
       this.featured = undefined
@@ -446,6 +462,11 @@ export class Court {
     this.gl.setClearColor(0x65bffe, 1)
     this.chars = chars
     this.players.forEach((p) => (p.root.visible = false))
+    for (const seat of game.seats) this.players[chars[seat]].setGear(seat === 0 ? gear : undefined)
+    for (const dot of this.trail)
+      (dot.material as T.MeshBasicMaterial).color.set(
+        gear?.trail === 'solar' ? 0xff9922 : gear?.trail === 'aqua' ? 0x40fcff : yellow,
+      )
     this.blobs.forEach((b) => (b.visible = false))
     this.machine.visible = game.mode === 'practice'
     this.ball.visible = false
@@ -490,10 +511,11 @@ export class Court {
         a = this.players[id]
       a.root.visible = true
       a.root.position.set(p.x * X, 0, p.z)
+      a.root.scale.x = game.leftHanded(seat) ? -1 : 1
       a.root.rotation.y = seat < 2 ? Math.PI : 0
       this.guides[id].visible = seat < 2 && game.humans.has(seat) && p.swing >= 0
       this.sweeps[id](this.reduced ? undefined : strokeTrail(p))
-      a.update({ ...p, time })
+      a.update({ ...p, dx: p.dx * a.root.scale.x, time })
       const shadow = this.blobs[seat]
       shadow.visible = true
       shadow.position.set(p.x * X - 0.12, 0.032, p.z + 0.05)

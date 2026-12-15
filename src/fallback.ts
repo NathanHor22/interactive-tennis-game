@@ -3,6 +3,7 @@ import { runCycle } from './locomotion'
 import { strings } from './strokes'
 import { colors, names } from './ui'
 import { strokeTrail } from './lead'
+import { rivals } from './tour'
 
 const portraits = [
   [270, 111, 250],
@@ -43,6 +44,7 @@ export class FlatCourt {
   private floor = document.createElement('canvas')
   private stands = new Image()
   private roster = new Image()
+  private faces = new Map<number, HTMLImageElement>()
   private chars: number[] = []
   private w = 0
   private h = 0
@@ -63,6 +65,12 @@ export class FlatCourt {
 
   bind(_game: Game, chars: number[]) {
     this.chars = chars
+    for (const id of chars)
+      if (id >= 4 && !this.faces.has(id)) {
+        const img = new Image()
+        img.src = '/rivals/' + rivals[id - 4] + '.png'
+        this.faces.set(id, img)
+      }
     this.flash = undefined
     this.path.length = 0
   }
@@ -291,7 +299,14 @@ export class FlatCourt {
     c.strokeStyle = colors[id]
     oval(c, 0, 0, 0.762)
     c.stroke()
-    if (this.roster.naturalWidth) {
+    const face = this.faces.get(id)
+    if (face?.naturalWidth) {
+      c.save()
+      oval(c, 0, 0, 0.695)
+      c.clip()
+      c.drawImage(face, -0.79, -0.74, 1.58, 1.58)
+      c.restore()
+    } else if (id < 4 && this.roster.naturalWidth) {
       const [x, y, size] = portraits[id]
       c.save()
       oval(c, 0, 0, 0.695)

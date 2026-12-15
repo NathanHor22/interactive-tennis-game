@@ -51,6 +51,25 @@ async function start(t: TestContext, config: RelayOptions = {}) {
 }
 
 const bounded = { timeout: 8000 }
+test('story keeps one controller across stages and reserves the rival for the CPU', bounded, async (t) => {
+  const game = await start(t)
+  const host = await game.host('story')
+  const player = await game.join(host.code)
+  assert.equal(player.welcome.seat, 0)
+  const extra = await game.connect()
+  extra.send({ type: 'join', code: host.code })
+  assert.match((await extra.receive('error')).message, /taken/)
+  player.send({ type: 'ready', ready: true })
+  await host.receive('room')
+  await host.receive('room')
+  for (const locked of [true, false, true]) {
+    host.send({ type: 'lock', locked })
+    const { room } = await host.receive('room')
+    assert.equal(room.locked, locked)
+    assert.equal(room.players.length, 1)
+    assert.equal(room.players[0].ready, true)
+  }
+})
 const offer: Signal = {
   type: 'signal',
   seat: 0,

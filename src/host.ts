@@ -25,6 +25,8 @@ import { Match, preload, lineup } from './match'
 import { racketFrame, TRAIL_SAMPLES, type Trace } from './lead'
 import { sound } from './sound'
 import type { Difficulty } from './game'
+import * as story from './story'
+import { storyLineup, unlocked } from './tour'
 
 const link = new Link()
 // Each controller input may arrive twice: over a direct peer channel and the
@@ -37,7 +39,8 @@ const hub = new DirectHub(
 )
 hub.onChange = showPaths
 let room: Room | undefined
-let stage: 'home' | 'lobby' | 'loading' | 'game' = 'home'
+let stage: 'home' | 'tour' | 'lobby' | 'loading' | 'game' = 'home'
+let requestedStage = Number(location.hash.match(/^#tour\/([1-7])$/)?.[1])
 let selected = 0
 let difficulty: Difficulty = 'normal'
 let match: Match | undefined
@@ -46,9 +49,9 @@ let qr = ''
 let linkUrl = ''
 let epoch = 0
 let keyboardStart = false
-let redirectAfterUnlock: 'lobby' | 'home' = 'lobby'
+let redirectAfterUnlock: 'lobby' | 'home' | 'tour' = 'lobby'
 let autoPause = false
-let focusMode: Mode = 'practice'
+let focusMode: Mode = 'story'
 let featured = 0
 let rehearsal = -Infinity
 const poses = new Map<number, RacketPose>()
@@ -63,6 +66,18 @@ async function preview() {
   if (!el || !wideLayout.matches) return
   const view = await preload()
   if (!el.isConnected || !('showcase' in view)) return
+  const campaign = room?.mode === 'story'
+  const options = story.tourOptions()
+  const activeId = () => (campaign ? storyLineup([featured], options)[0] : featured)
+  if (campaign) {
+    try {
+      await view.load([activeId(), story.stageInfo().rival])
+    } catch {
+      toast('Could not load the rival. Try again when connected.')
+      return
+    }
+    if (!el.isConnected) return
+  }
   view.canvas.id = 'athlete'
   view.canvas.setAttribute('aria-label', 'Character preview')
   el.append(view.canvas)
@@ -76,7 +91,13 @@ async function preview() {
     // Live rackets follow the display refresh rate, including the first flick.
     if (pose || now - last >= 24) {
       const stroke = (now - rehearsal) / 640
-      view.showcase(featured, still.matches ? 0 : now / 1000, stroke >= 0 && stroke <= 1 ? stroke : -1, pose)
+      view.showcase(
+        activeId(),
+        still.matches ? 0 : now / 1000,
+        stroke >= 0 && stroke <= 1 ? stroke : -1,
+        pose,
+        campaign ? options.gear : undefined,
+      )
       last = now
     }
     if (!still.matches || poses.size) previewFrame = requestAnimationFrame(update)
@@ -86,7 +107,7 @@ async function preview() {
 wideLayout.addEventListener('change', () => {
   if (stage === 'lobby') void preview()
 })
-const modes: Mode[] = ['practice', 'singles', 'doubles']
+const modes: Mode[] = ['story', 'practice', 'singles', 'doubles']
 const stamp = `<h1 class="logo" aria-label="Rally Rush Tennis"><span class="logo-top">RALLY</span><span class="logo-bottom">RUSH</span><span class="strap"><i></i>TENNIS<i></i></span></h1>`
 
 function toggleTools() {
@@ -153,6 +174,8 @@ const silhouettes = (count: number) => {
 }
 function home(focus = false) {
   epoch++
+  if (!requestedStage && location.hash.startsWith('#tour/'))
+    history.replaceState(null, '', location.pathname + location.search)
   stage = 'home'
   app.innerHTML = `<section class="title-screen">
     ${tools()}
@@ -162,8 +185,8 @@ function home(focus = false) {
         ${modes
           .map(
             (mode, i) => `<button class="mode ${mode === focusMode ? 'highlight' : ''}" data-mode="${mode}">
-          <span class="mode-icon">${i === 0 ? icon('Target') : silhouettes(i * 2)}</span>
-          <b>${label[mode]}</b><small>${['Solo', '1 vs 1', '2 vs 2'][i]}</small>${icon('ChevronRight')}
+          <span class="mode-icon">${i === 0 ? icon('Trophy') : i === 1 ? icon('Target') : silhouettes((i - 1) * 2)}</span>
+          <b>${label[mode]}</b><small>${[story.book.crowns.length ? 'Champion' : story.book.stars[0] ? 'Stage ' + unlocked(story.book) : 'Tour', 'Solo', '1 vs 1', '2 vs 2'][i]}</small>${icon('ChevronRight')}
         </button>`,
           )
           .join('')}
@@ -192,23 +215,44 @@ function choose(mode: Mode) {
     toast('Choose a larger game or remove a player in the lobby.')
     return
   }
-  void preload()
+  if (mode !== 'story') void preload()
   intent = mode
   if (room.mode !== mode) link.send({ type: 'mode', mode })
+  else if (mode === 'story') openTour()
   else lobby()
 }
+function openTour() {
+  cancelAnimationFrame(previewFrame)
+  const entering = stage === 'home'
+  stage = 'tour'
+  intent = undefined
+  if (!location.hash.startsWith('#tour/')) history.pushState(null, '', '#tour/' + story.level)
+  story.showMap()
+  if (entering) story.selectLevel(requestedStage || unlocked(story.book))
+  requestedStage = 0
+  app.querySelector<HTMLButtonElement>('[data-stage][aria-pressed=true]')?.focus({ preventScroll: true })
+}
+window.addEventListener('popstate', () => {
+  if (stage === 'home' && location.hash.startsWith('#tour/')) {
+    requestedStage = Number(location.hash.split('/')[1])
+    choose('story')
+  } else if (stage === 'tour' || (stage === 'lobby' && room?.mode === 'story')) leave('home')
+  else if (stage === 'game' && !match?.paused) pause()
+})
 function lobby() {
   if (!room) return
   const was = stage
   stage = 'lobby'
   intent = undefined
   const { mode, players } = room
+  const campaign = mode === 'story'
+  const stop = story.stageInfo()
   const local = players.find((p) => p.local)
   const guest = players.find((p) => p.seat === 0 && !p.local)
   const offline = players.some((p) => !p.connected)
   const wait = players.some((p) => !p.ready) || offline
   const noPhones = !players.some((p) => !p.local)
-  const seats = [...SEATS[mode]].sort()
+  const seats = campaign ? [0, 2] : [...SEATS[mode]].sort()
   if (local) selected = local.character
   else if (players.some((p) => p.character === selected))
     selected = [0, 1, 2, 3].find((id) => !players.some((p) => p.character === id)) ?? 0
@@ -217,7 +261,7 @@ function lobby() {
   const simulated: Room = !players.length
     ? { ...room, players: [{ seat: 0, character: selected, ready: true, connected: true, local: true }] }
     : room
-  const chars = lineup(simulated)
+  const chars = campaign ? storyLineup(lineup(simulated), story.tourOptions()) : lineup(simulated)
   const focus = (document.activeElement as HTMLElement)?.dataset
   const s = focus?.pick ?? focus?.difficulty
   const lineupCard = (seat: number) => {
@@ -240,11 +284,12 @@ function lobby() {
      ${player ? `<button class="remove" data-kick="${seat}" aria-label="Remove ${names[id]}">${icon('X')}</button>` : icon(keyboard ? 'Keyboard' : 'Cpu')}</div>`
   }
   app.innerHTML = `<section class="setup ${mode}">
-   <header><button class="round" data-cmd="back" aria-label="Back to menu">${icon('ArrowLeft')}</button>${brand}${tools()}</header>
+   <header><button class="round" data-cmd="${campaign ? 'map' : 'back'}" aria-label="${campaign ? 'Tour map' : 'Back to menu'}">${icon('ArrowLeft')}</button>${brand}${tools()}</header>
    <div class="setup-body ${wideLayout.matches ? 'models-loaded' : ''}">
    <div class="roster">
-   <h1>${label[mode]}</h1>
-   <p>${mode === 'practice' ? 'Return the feeds and beat your best streak.' : mode === 'singles' ? 'First to 7 points. Win by two.' : 'Pick sides on your phones. CPUs fill the gaps.'}</p>
+   ${campaign ? `<h4>Story Mode · Stage ${story.level} · ${stop.rank}</h4>` : ''}
+   <h1>${campaign ? stop.venue : label[mode]}</h1>
+   <p>${campaign ? story.description() : mode === 'practice' ? 'Return the feeds and beat your best streak.' : mode === 'singles' ? 'First to 7 points. Win by two.' : 'Pick sides on your phones. CPUs fill the gaps.'}</p>
    <div class="players">
     <div><h4>Near court</h4>${seats
       .filter((seat) => seat < 2)
@@ -259,13 +304,13 @@ function lobby() {
         : ''
     }
    </div>
-   ${local || !players.length ? `<h3>${noPhones ? 'Choose your player' : 'Keyboard player'}</h3>${picker(room, selected, 0)}` : !guest ? `<button data-cmd="keyboard" class="sub">${icon('Keyboard')} Add keyboard player</button>` : ''}
-   ${mode !== 'practice' && players.length < seats.length ? `<div class="difficulty"><strong>CPU level</strong><div>${['easy', 'normal', 'hard'].map((value) => `<button data-difficulty="${value}" aria-pressed="${difficulty === value}">${value}</button>`).join('')}</div></div>` : ''}
+   ${campaign && chars[0] >= 10 ? `<button class="sub wide" data-cmd="map">Playing as ${names[chars[0]]} · Change in locker</button>` : local || !players.length ? `<h3>${noPhones ? 'Choose your player' : 'Keyboard player'}</h3>${picker(room, selected, 0)}` : !guest ? `<button data-cmd="keyboard" class="sub">${icon('Keyboard')} Add keyboard player</button>` : ''}
+   ${campaign ? `<p class="coach">${stop.tip}</p>` : mode !== 'practice' && players.length < seats.length ? `<div class="difficulty"><strong>CPU level</strong><div>${['easy', 'normal', 'hard'].map((value) => `<button data-difficulty="${value}" aria-pressed="${difficulty === value}">${value}</button>`).join('')}</div></div>` : ''}
    <button data-cmd="start" class="primary wide" ${wait || !link.online ? 'disabled' : ''}>${icon('Play')}${!link.online ? 'Reconnecting' : wait ? 'Waiting for players' : mode === 'practice' ? 'Start practice' : 'Start match'}</button>
    <p class="hint">${wait ? 'Finish setup on each phone.' : local || noPhones ? 'Press Space or tap the court to swing.' : 'Swing as the ball approaches. Your player aims for you.'}</p>
    </div>
    <div class="showcase" style="--color:${colors[featured]}"></div>
-   <aside>${qrPanel()}<p>${players.length === seats.length ? 'All spots taken' : noPhones ? 'Scan to use your phone as a racket.' : 'Scan to invite another player.'}</p></aside>
+   <aside>${qrPanel()}<p>${players.length === SEATS[mode].length ? (campaign ? 'Solo court · Seat taken' : 'All spots taken') : noPhones ? 'Scan to use your phone as a racket.' : 'Scan to invite another player.'}</p></aside>
    </div></section>`
   toggleTools()
   showPaths()
@@ -289,10 +334,24 @@ async function begin() {
   app.innerHTML = `<div class="loading">${speedMark}<h2>Taking the court…</h2></div>`
   const view = await preload()
   if (key !== epoch || !room?.locked) return
+  const trip = room.mode === 'story' ? story.tourOptions() : undefined
+  if (trip && 'load' in view) {
+    try {
+      await view.load(storyLineup(lineup(room), trip))
+    } catch {
+      if (key === epoch) {
+        toast('Could not load this player. Please retry.')
+        leave('lobby')
+      }
+      return
+    }
+    if (key !== epoch || !room?.locked) return
+  }
   stage = 'game'
   app.innerHTML = `<section class="play"><div class="hud"></div>${tools(true)}</section>`
   toggleTools()
-  match = new Match(room, link, view, $('.play'), difficulty, () => pause(true), poses)
+  match = new Match(room, link, view, $('.play'), difficulty, () => pause(true), poses, trip)
+  if (!playable()) pause()
   sound.start()
 }
 function pause(over = false) {
@@ -300,6 +359,11 @@ function pause(over = false) {
   const g = match.game
   over ||= g.phase === 'over'
   match.pause()
+  if (over && match.story) {
+    story.showResult(g)
+    syncPause()
+    return
+  }
   const practice = g.mode === 'practice'
   const stats = practice
     ? `Best streak ${g.best} · ${g.returns} returns · ${g.attempts} balls`
@@ -309,6 +373,7 @@ function pause(over = false) {
     <p>${stats}</p></div>
     ${!over ? `<button class="wide primary" data-cmd="resume">${icon('Play')} Resume</button>` : ''}
     <button class="wide ${over ? 'primary' : 'sub'}" data-cmd="restart">${icon('RotateCcw')}${over ? 'Rematch' : 'Restart'}</button>
+    ${match.story ? `<button class="wide sub" data-cmd="map">${icon('Trophy')} Tour map</button>` : ''}
     <button class="wide sub" data-cmd="lobby">${icon('Users')} Change players</button>
     <button class="wide sub" data-cmd="menu">${icon('ArrowLeft')} Main menu</button>`,
     'pause',
@@ -328,7 +393,7 @@ function syncPause() {
   const restart = $<HTMLButtonElement>('[data-cmd="restart"]', modal)
   if (restart) restart.disabled = !playable()
 }
-function leave(target: 'lobby' | 'home') {
+function leave(target: 'lobby' | 'home' | 'tour') {
   if (!room) return
   redirectAfterUnlock = target
   if (room.locked) {
@@ -336,7 +401,8 @@ function leave(target: 'lobby' | 'home') {
     return
   }
   if (target === 'home' && room.players.some((p) => p.local)) link.send({ type: 'local', character: null })
-  if (target === 'lobby') lobby()
+  if (target === 'tour') openTour()
+  else if (target === 'lobby') lobby()
   else home(true)
 }
 function resume() {
@@ -358,9 +424,17 @@ document.addEventListener('keydown', (e) => {
       e.preventDefault()
       pause()
     }
-  } else if (stage === 'home' && ['ArrowDown', 'ArrowUp'].includes(e.key)) {
+  } else if (stage === 'tour') {
+    if (e.key === 'Escape') leave('home')
+    if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) {
+      e.preventDefault()
+      story.selectLevel(((story.level + (['ArrowRight', 'ArrowUp'].includes(e.key) ? 0 : 5)) % 7) + 1)
+      app.querySelector<HTMLButtonElement>('[data-stage][aria-pressed=true]')?.focus({ preventScroll: true })
+    }
+  } else if (stage === 'lobby' && room?.mode === 'story' && e.key === 'Escape') openTour()
+  else if (stage === 'home' && ['ArrowDown', 'ArrowUp'].includes(e.key)) {
     e.preventDefault()
-    const i = (modes.indexOf(focusMode) + (e.key === 'ArrowDown' ? 1 : 2)) % 3
+    const i = (modes.indexOf(focusMode) + (e.key === 'ArrowDown' ? 1 : modes.length - 1)) % modes.length
     $<HTMLButtonElement>('[data-mode="' + modes[i] + '"]').focus()
   }
 })
@@ -388,6 +462,13 @@ document.addEventListener('click', async (e) => {
   sound.unlock()
   const { mode, cmd, pick, kick, difficulty: level } = b.dataset
   if (cmd !== 'sound') sound.click()
+  if (b.dataset.stage) {
+    const n = Number(b.dataset.stage)
+    if (n === story.level && n <= unlocked(story.book)) lobby()
+    else story.selectLevel(n)
+  }
+  if (b.dataset.gear) story.equip(b.dataset.gear, b.dataset.choice ?? '')
+  if (b.dataset.legend) story.selectLegend(b.dataset.legend)
   if (mode) choose(mode as Mode)
   if (pick !== undefined) {
     selected = Number(pick)
@@ -407,6 +488,19 @@ document.addEventListener('click', async (e) => {
     lobby()
   }
   switch (cmd) {
+    case 'prepare':
+      if (story.level <= unlocked(story.book)) lobby()
+      break
+    case 'locker':
+      story.locker()
+      break
+    case 'next':
+      story.next()
+      leave('tour')
+      break
+    case 'map':
+      leave('tour')
+      break
     case 'sound':
       sound.enabled = !sound.enabled
       sound.unlock()
@@ -599,7 +693,9 @@ link.onMessage = (msg) => {
       (p) => p.character !== previous?.players.find((old) => old.seat === p.seat)?.character,
     )
     if (changed) featured = changed.character
-    if (intent === room.mode || stage === 'lobby') lobby()
+    if (requestedStage && stage === 'home' && !intent) choose('story')
+    else if (intent === 'story' && room.mode === 'story') openTour()
+    else if (intent === room.mode || stage === 'lobby') lobby()
     else updatePanel()
   } else if (msg.type === 'pose' || msg.type === 'swing') {
     receive(msg.seat, msg, false)

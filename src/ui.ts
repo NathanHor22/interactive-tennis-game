@@ -1,4 +1,8 @@
 import {
+  Star,
+  LockKeyhole,
+  Shirt,
+  Crown,
   ArrowLeft,
   Maximize,
   Minimize,
@@ -33,7 +37,12 @@ import {
   Share2,
 } from 'lucide'
 import type { Mode, Room } from '../server/protocol'
+import { rivals, rivalColors, rivalNames } from './tour'
 const icons = {
+  Star,
+  LockKeyhole,
+  Shirt,
+  Crown,
   ArrowLeft,
   Maximize,
   Minimize,
@@ -86,17 +95,25 @@ export const $ = <T extends HTMLElement = HTMLElement>(s: string, root: ParentNo
   root.querySelector<T>(s)!
 export const app = $('#app')
 export const modal = $<HTMLDialogElement>('#dialog')
-export const names = ['Kai', 'Nia', 'Ravi', 'Mei']
-export const colors = ['#30f2aa', '#ff9657', '#52ceff', '#d697ff']
-export const label: Record<Mode, string> = { practice: 'Practice', singles: 'Singles', doubles: 'Doubles' }
+export const names = ['Kai', 'Nia', 'Ravi', 'Mei', ...rivalNames]
+export const colors = ['#30f2aa', '#ff9657', '#52ceff', '#d697ff', ...rivalColors]
+export const label: Record<Mode, string> = {
+  practice: 'Practice',
+  singles: 'Singles',
+  doubles: 'Doubles',
+  story: 'Story Mode',
+}
 export const seatName = (seat: number) => ['P1', 'P3', 'P2', 'P4'][seat]
 export function portrait(id: number) {
+  if (id >= 4)
+    return `<span class="portrait rival" style="--color:${colors[id]};background-image:url('/rivals/${rivals[id - 4]}.png')"></span>`
   return `<span class="portrait p${id}" style="--color:${colors[id]}"></span>`
 }
 export function picker(room: Room, selected: number, seat: number | null) {
   return (
     '<div class="pickers" aria-label="Choose character">' +
     names
+      .slice(0, 4)
       .map((name, id) => {
         const taken = room.players.some((p) => p.seat !== seat && p.character === id)
         return `<button class="pick" data-pick="${id}" style="--color:${colors[id]}" ${taken ? 'disabled' : ''} aria-pressed="${selected === id}">${portrait(id)}<b>${name}</b>${taken ? '<small>Taken</small>' : ''}</button>`
