@@ -484,3 +484,72 @@
     animation: none !important;
   }
 }
+.cinematic > .hud,
+.cinematic > .tools {
+  visibility: hidden;
+}
+.cutaway {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  overflow: hidden;
+  background: linear-gradient(0deg, #01132ce0, transparent 33%), linear-gradient(#031a3e88, transparent 17%);
+  box-shadow:
+    inset 0 3vh #020e25,
+    inset 0 -3vh #020e25;
+}
+.cutaway button {
+  position: absolute;
+  top: 5vh;
+  right: 3.5vw;
+  padding: 10px 26px;
+  background: #031233ee;
+}
+.broadcast {
+  position: absolute;
+  left: 5%;
+  bottom: 7vh;
+  text-shadow: 0 3px 5px #00102a;
+  animation: slide-in 0.36s ease-out;
+  max-width: 90%;
+}
+.broadcast h4,
+.broadcast strong {
+  color: var(--sun);
+}
+.broadcast h4 {
+  font-size: clamp(16px, 1.4vw, 28px);
+}
+.broadcast h2 {
+  font-size: clamp(40px, 5vw, 90px);
+}
+.broadcast p {
+  font-size: clamp(18px, 1.7vw, 31px);
+  color: white;
+  margin-top: 6px;
+}
+.replay .broadcast {
+  background: #041c40de;
+  color: var(--sun);
+  padding: 10px 22px;
+  font: var(--display);
+  font-size: clamp(18px, 1.8vw, 32px);
+  text-transform: uppercase;
+  transform: skew(-6deg);
+  border-left: 5px solid var(--sun);
+}
+.cup .broadcast h2 {
+  color: #ffe978;
+}
+@media (max-width: 450px) {
+  .broadcast h2 {
+    font-size: 32px;
+  }
+  .broadcast p {
+    font-size: 17px;
+  }
+  .tour-detail {
+    flex-grow: 1;
+    justify-content: flex-start;
+  }
+}

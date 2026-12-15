@@ -174,6 +174,11 @@ export function stands(parent: T.Group, v: Venue) {
         item(trunk, jersey, u, height - 0.45, d - 0.12, 0.47, 0.61, 0.36, group)
         item(orb, face, u, height, d - 0.14, 0.324, 0.37, 0.326, group)
         item(orb, cut, u, height + 0.106, d - 0.09, 0.357, 0.26, 0.34, group)
+        if (!side) {
+          for (const s of [-1, 1])
+            item(box, navy, u + s * 0.056, height, d - 0.287, 0.029, 0.039, 0.022, group)
+          item(box, 0x7c3842, u, height - 0.065, d - 0.287, 0.067, 0.023, 0.019, group)
+        }
         if (rand() < 0.27) item(box, jersey, u, height + 0.12, d - 0.27, 0.34, 0.061, 0.36, group)
         const up = rand() < (stage >= 4 ? 0.2 : 0.07)
         for (const s of [-1, 1]) {

@@ -83,7 +83,7 @@ function draw() {
   const room = link.room,
     me = current()
   if (!me || !room) return
-  const char = me.character
+  const char = room.storyHero ?? me.character
   const offline = !link.online || !room.hostOnline
   const active = room.locked
   const joined = me.ready || active || method === 'motion'

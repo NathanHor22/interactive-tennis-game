@@ -6,13 +6,31 @@ A shared-screen 3D browser game for one to four players. The host displays the c
 
 [Open Rally Rush Tennis](https://rally-rush-tennis.nathanhor22.workers.dev) on the screen everyone will watch. Keep that tab open during the match. Cloudflare hosts the game and connects the phones, so you can turn off the computer you used to deploy it. Bookmark the game link. Each room has its own temporary QR code.
 
-1. Choose **Practice**, **Singles** or **Doubles** on the display. The QR code also works before choosing a format. Click the code to enlarge it or copy the invitation.
+1. Choose **Story Mode**, **Practice**, **Singles** or **Doubles** on the display. The QR code also works before choosing a format. Click the code to enlarge it or copy the invitation.
 2. Scan it on each phone. If scanning is unavailable, open the [phone join page](https://rally-rush-tennis.nathanhor22.workers.dev/join) and enter the six-character room code. Separate Wi-Fi networks and mobile data work if all devices can reach the service. On the same Wi-Fi as the display, phones usually also connect directly for lower delay. The lobby then shows **Direct** next to that player.
 3. Choose an athlete and a free position. In doubles, players on the same end are partners. Open positions go to CPUs. To combine keyboard and phone players, leave P1 open for the keyboard.
 4. Tap **Enable motion** once and allow sensor access. Hold still in your usual racket grip to set the centre. You can hold the phone upright or tilt it forward, even nearly flat. When tilted, point its top edge toward the court. Use **Recenter** in your playing position if you change grip. Keep a firm hold and leave space around you.
 5. Start on the display. Swing once to serve. When the ball approaches, a short swing in either direction, a vertical flick or a forward block works. The character runs into position and picks a forehand, backhand or centre block. You can use the same gesture for all three. Bring your phone back to your starting grip naturally as the player finishes the stroke.
 
 Keep the controller page visible and the phone unlocked. A reload tries to resume motion if the browser still supplies readings. Controller settings let you recalibrate or choose tap controls. A keyboard player can press Space or tap the court to swing. Esc pauses play. If a phone disconnects in multiplayer, a CPU covers its position between points. When everyone disconnects the game pauses. A host page reload returns to setup.
+
+## Road to Glory
+
+Select **Story Mode** and choose a court on the map. Use the arrow keys or select any stop to preview it. Play the unlocked stop to enter the solo lobby. One phone can join, or you can play with Space on the display. Your avatar runs and chooses a stroke automatically. Open **Locker** on the map to equip your rewards.
+
+| Stage | Rival               | Venue            | Win condition        |
+| ----- | ------------------- | ---------------- | -------------------- |
+| 1     | Leo                 | Parkside Courts  | First to 3           |
+| 2     | Mia                 | Coral Beach Club | First to 3           |
+| 3     | Kenji               | Tokyo Rooftop    | First to 5           |
+| 4     | Sofia               | Melbourne Arena  | First to 5           |
+| 5     | Viktor              | Dubai Nights     | First to 7           |
+| 6     | Leo                 | Crown Gardens    | First to 7           |
+| 7     | Vega, then Sterling | Centre Court     | Win two sets of five |
+
+Beat Vega on clay to unlock a second final against Sterling under the lights. Both champions become playable after a win against them. If you pick the current rival, your original player takes the court. A win earns one star, a lead of two or more points earns two, and conceding no points earns three. Finals count points across all sets. Replaying a stage keeps the best star count. Collect 21 stars for the gold racket.
+
+Victories and equipment save automatically on the display in this browser. Another browser or device has a separate save. A reload leaves the current match. Returning to the map lets you retry a stage. Use **Skip**, Space or Escape to skip a cutscene. Reduced motion skips automatic camera moves. Replays read only confirmed frames after rollback and never score a second point.
 
 ## Rules
 
@@ -39,17 +57,19 @@ To test a deployment, set `TEST_ORIGIN` to its HTTPS origin and run `npm run tes
 
 Run `npm run play` and open the printed local court link. The launcher downloads Cloudflare's tunnel executable on first use, starts the production game on loopback and opens a temporary public HTTPS link for phones. Use the QR code or join address from that session. Keep the process running while playing and press Ctrl+C to close it. The temporary link changes on each run.
 
-| Command                                        | Purpose                                                          |
-| ---------------------------------------------- | ---------------------------------------------------------------- |
-| `npm run dev`                                  | Vite with a local WebSocket relay on port 8787                   |
-| `npm run build`                                | Strict TypeScript checks and a production build in `dist/`       |
-| `npm run check:worker`                         | Type-check the Cloudflare Worker and shared room logic           |
-| `npm run deploy`                               | Build and publish the game and room service to Cloudflare        |
-| `npm start`                                    | HTTP and WebSockets on port 3000 with no tunnel                  |
-| `npm run play`                                 | Production game plus a temporary HTTPS tunnel                    |
-| `npm test`                                     | Match, motion and networking tests                               |
-| `npm run test:browser`                         | Browser tests against the built game. Run `npm run build` first. |
-| `node --import tsx --test art/check-poses.mjs` | Check all player and stroke contact points                       |
+| Command                                         | Purpose                                                          |
+| ----------------------------------------------- | ---------------------------------------------------------------- |
+| `npm run dev`                                   | Vite with a local WebSocket relay on port 8787                   |
+| `npm run build`                                 | Strict TypeScript checks and a production build in `dist/`       |
+| `npm run check:worker`                          | Type-check the Cloudflare Worker and shared room logic           |
+| `npm run deploy`                                | Build and publish the game and room service to Cloudflare        |
+| `npm start`                                     | HTTP and WebSockets on port 3000 with no tunnel                  |
+| `npm run play`                                  | Production game plus a temporary HTTPS tunnel                    |
+| `npm test`                                      | Match, motion and networking tests                               |
+| `npm run test:browser`                          | Browser tests against the built game. Run `npm run build` first. |
+| `npm run test:story`                            | Test campaign progression, both championship paths and QR motion |
+| `node --import tsx --test art/check-rivals.mjs` | Check rigging, racket alignment and all eight rival portraits    |
+| `node --import tsx --test art/check-poses.mjs`  | Check all player and stroke contact points                       |
 
 The browser tests use installed Chrome or Playwright Chromium (`npx playwright install chromium`). They use the Canvas fallback and simulated motion by default. Set `TEST_WEBGL=1` to exercise WebGL on a machine with suitable hardware. They cover the direct channel, relay-only play with 180 ms of added delay, and browsers without WebRTC. Automated sensor input cannot establish actual phone sensitivity or end-to-end physical delay.
 

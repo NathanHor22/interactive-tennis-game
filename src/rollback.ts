@@ -5,8 +5,11 @@ import type { RacketPose } from '../server/protocol'
 export const HZ = 120
 export const ROLLBACK_MS = 350
 const HISTORY = (ROLLBACK_MS * HZ) / 1000
+const CLIP_FRAMES = Math.round(HZ * 2.6) + 1
+const WINDUP_FRAMES = Math.round(HZ * 0.13)
 type Input = { seat: number; at: number } & ({ power: number } | { pose: RacketPose | null })
 type Frame = { tick: number; before: Game; events: GameEvent[] }
+type Highlight = { frames: Game[]; complete: boolean }
 
 function outcome(e: GameEvent) {
   return e.type === 'point' || e.type === 'over' || e.type === 'miss' || e.type === 'fault'
@@ -36,7 +39,7 @@ function balls(events: GameEvent[], turn: number) {
  * The display simulates immediately. A delayed stroke can change the past, so
  * retain both the state BEFORE each tick and the original inputs of every seat.
  * All Game fields are data (including RNG, animation, AI and shot trajectories).
- * Only the live instance has methods. Snapshots never call those methods.
+ * Snapshots stay plain data until a confirmed highlight goes to the renderer.
  */
 export class Rollback {
   private frames: Frame[] = []
@@ -45,6 +48,7 @@ export class Rollback {
   private dirty = Infinity
   private epoch = 0
   private last = 0
+  private highlight?: Highlight
   // Impacts already shown, by ball. It outlives successive rewinds, so an
   // impact that one replay removes and a later one restores (or that a replay
   // moves past the present) never plays twice. Bounded by the history window.
@@ -63,6 +67,7 @@ export class Rollback {
     this.frames.length = 0
     this.inputs.clear()
     this.shown.clear()
+    this.highlight = undefined
     this.tick = 0
     this.dirty = Infinity
     this.epoch = this.last = now
@@ -73,6 +78,43 @@ export class Rollback {
   }
   get sets() {
     return this.frames[0]?.before.sets ?? this.game.sets
+  }
+
+  // Only game states retired from rollback can enter the highlight. Reuse
+  // their independent snapshots without another structuredClone or simulation.
+  private record(frame: Frame) {
+    const g = frame.before
+    if (g.phase !== 'flight' && !(g.phase === 'toss' && Number.isFinite(g.contactTime))) {
+      this.highlight = undefined
+      return
+    }
+    if (!this.highlight) {
+      const matchPoint = (team: number) =>
+        g.score[team] === g.target - 1 && (g.story !== 7 || g.sets[team] === 1)
+      if (!matchPoint(0) && !matchPoint(1)) return
+      this.highlight = { frames: [], complete: false }
+    }
+    const clip = this.highlight
+    clip.frames.push(g)
+    if (clip.frames.length > CLIP_FRAMES) clip.frames.shift()
+    for (const event of frame.events) {
+      // A return replaces the previous shot. Keep the last few ticks
+      // before contact so that playback opens on the swing.
+      if (event.type === 'hit' && clip.frames.length > WINDUP_FRAMES)
+        clip.frames.splice(0, clip.frames.length - WINDUP_FRAMES)
+      if (event.type !== 'over') continue
+      // The renderer calls Game.leftHanded(). Restore methods only after
+      // the deciding tick has cleared the correction window.
+      const prototype = Object.getPrototypeOf(this.game)
+      for (const sample of clip.frames) Object.setPrototypeOf(sample, prototype)
+      clip.complete = true
+    }
+  }
+
+  /** Chronological 120 Hz frames of the final swing and the ball's flight. */
+  replayFrames(): Game[] {
+    const clip = this.highlight
+    return clip?.complete ? clip.frames.slice() : []
   }
 
   private tickAt(ms: number) {
@@ -170,6 +212,7 @@ export class Rollback {
       if (this.frames.length > HISTORY) {
         const confirmed = this.frames.shift()!
         this.inputs.delete(confirmed.tick)
+        if (this.game.story && !this.highlight?.complete) this.record(confirmed)
         for (const e of confirmed.events) if (outcome(e)) out.push(e)
         // No rewind can start before the oldest snapshot, so it cannot reach an older ball.
         const oldest = this.frames[0].before.turn

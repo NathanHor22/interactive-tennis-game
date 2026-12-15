@@ -28,6 +28,7 @@ type Member = {
   offerId?: string
 }
 type Session = {
+  storyHero?: number
   host: Member
   players: Member[]
   code: string
@@ -54,6 +55,7 @@ function send(ws: Peer | undefined, msg: ServerMessage) {
 function snapshot(room: Session): Room {
   return {
     code: room.code,
+    storyHero: room.storyHero,
     mode: room.mode,
     locked: room.locked,
     hostOnline: !!room.host.socket,
@@ -290,6 +292,12 @@ export function createRooms(opts: { reconnectMs?: number; idleMs?: number } = {}
             return error('Wait for all players to be ready or remove unavailable players.')
           }
           room.locked = msg.locked
+          // A display can equip an unlocked champion without changing the
+          // underlying four-player selection or the reconnect identity.
+          room.storyHero =
+            room.mode === 'story' && msg.locked && (msg.storyHero === 10 || msg.storyHero === 11)
+              ? msg.storyHero
+              : undefined
         } else if (msg.type === 'kick') {
           const removed = players.find((p) => p.seat === msg.seat)
           if (!removed) return invalid()

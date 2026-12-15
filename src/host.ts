@@ -305,7 +305,7 @@ function lobby() {
     }
    </div>
    ${campaign && chars[0] >= 10 ? `<button class="sub wide" data-cmd="map">Playing as ${names[chars[0]]} · Change in locker</button>` : local || !players.length ? `<h3>${noPhones ? 'Choose your player' : 'Keyboard player'}</h3>${picker(room, selected, 0)}` : !guest ? `<button data-cmd="keyboard" class="sub">${icon('Keyboard')} Add keyboard player</button>` : ''}
-   ${campaign ? `<p class="coach">${stop.tip}</p>` : mode !== 'practice' && players.length < seats.length ? `<div class="difficulty"><strong>CPU level</strong><div>${['easy', 'normal', 'hard'].map((value) => `<button data-difficulty="${value}" aria-pressed="${difficulty === value}">${value}</button>`).join('')}</div></div>` : ''}
+   ${campaign ? `<p class="coach">${still.matches ? names[stop.rival] + ' · “' + stop.line + '”' : stop.tip}</p>` : mode !== 'practice' && players.length < seats.length ? `<div class="difficulty"><strong>CPU level</strong><div>${['easy', 'normal', 'hard'].map((value) => `<button data-difficulty="${value}" aria-pressed="${difficulty === value}">${value}</button>`).join('')}</div></div>` : ''}
    <button data-cmd="start" class="primary wide" ${wait || !link.online ? 'disabled' : ''}>${icon('Play')}${!link.online ? 'Reconnecting' : wait ? 'Waiting for players' : mode === 'practice' ? 'Start practice' : 'Start match'}</button>
    <p class="hint">${wait ? 'Finish setup on each phone.' : local || noPhones ? 'Press Space or tap the court to swing.' : 'Swing as the ball approaches. Your player aims for you.'}</p>
    </div>
@@ -320,12 +320,17 @@ function lobby() {
       .querySelector<HTMLButtonElement>(`[data-pick="${s}"], [data-difficulty="${s}"]`)
       ?.focus({ preventScroll: true })
 }
+function lockMatch() {
+  if (!room) return
+  const hero = room.mode === 'story' ? storyLineup(lineup(room), story.tourOptions())[0] : undefined
+  link.send({ type: 'lock', locked: true, storyHero: hero !== undefined && hero >= 10 ? hero : undefined })
+}
 function start() {
   if (!room || stage !== 'lobby') return
   if (!room.players.length) {
     keyboardStart = true
     link.send({ type: 'local', character: selected })
-  } else link.send({ type: 'lock', locked: true })
+  } else lockMatch()
 }
 async function begin() {
   const key = ++epoch
@@ -357,6 +362,8 @@ async function begin() {
 function pause(over = false) {
   if (!match || stage !== 'game') return
   const g = match.game
+  // An apparent winner can still be reversed by a phone packet in flight.
+  if (g.phase === 'over' && !match.confirmedEnd) return
   over ||= g.phase === 'over'
   match.pause()
   if (over && match.story) {
@@ -416,6 +423,10 @@ function localSwing() {
 document.addEventListener('keydown', (e) => {
   if (modal.open) return
   if (stage === 'game') {
+    if ((e.key === 'Escape' || e.code === 'Space') && !e.repeat && match?.skip()) {
+      e.preventDefault()
+      return
+    }
     if (e.code === 'Space') {
       e.preventDefault()
       if (!e.repeat) localSwing()
@@ -440,7 +451,7 @@ document.addEventListener('keydown', (e) => {
 })
 document.addEventListener('fullscreenchange', toggleTools)
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden && match && !match.paused) {
+  if (document.hidden && match && !match.paused && match.game.phase !== 'over') {
     match.replayPoint()
     pause()
   }
@@ -488,6 +499,9 @@ document.addEventListener('click', async (e) => {
     lobby()
   }
   switch (cmd) {
+    case 'skip':
+      match?.skip()
+      break
     case 'prepare':
       if (story.level <= unlocked(story.book)) lobby()
       break
@@ -665,7 +679,7 @@ link.onMessage = (msg) => {
       if (match && (unavailable.length || !room.players.length) && !match.paused) {
         if (room.mode === 'practice' || unavailable.length === room.players.length) {
           autoPause = true
-          match.replayPoint()
+          if (match.game.phase !== 'over') match.replayPoint()
           pause()
           toast('Phone paused. Reconnect to continue.')
         } else toast('A phone dropped. CPU takes over next point.')
@@ -687,7 +701,7 @@ link.onMessage = (msg) => {
     }
     if (keyboardStart && room.players.some((p) => p.local)) {
       keyboardStart = false
-      link.send({ type: 'lock', locked: true })
+      lockMatch()
     }
     const changed = room.players.find(
       (p) => p.character !== previous?.players.find((old) => old.seat === p.seat)?.character,

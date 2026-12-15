@@ -15,6 +15,7 @@ export type Player = {
 }
 export type Room = {
   code: string
+  storyHero?: number
   mode: Mode
   locked: boolean
   hostOnline: boolean
@@ -50,7 +51,7 @@ export type ClientMessage =
   // Host
   | { type: 'mode'; mode: Mode }
   | { type: 'local'; character: number | null } // add/change a ready keyboard player in seat 0 or remove with null
-  | { type: 'lock'; locked: boolean }
+  | { type: 'lock'; locked: boolean; storyHero?: number }
   | { type: 'kick'; seat: number }
   | Cue
   // Controller

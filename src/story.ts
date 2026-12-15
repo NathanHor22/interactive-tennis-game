@@ -161,16 +161,24 @@ export function next() {
   if (level < 7) level++
   else if (legend === 'vega') legend = 'sterling'
 }
+let earned = ''
+export function recordResult(game: Game) {
+  earned = ''
+  if (game.winner !== 0 || !game.story) return
+  const prize = game.story === 7 ? !book.crowns.includes(game.legend) : !book.stars[game.story - 1]
+  const gold = starCount(book) < 21
+  complete(book, game.story, game.legend, game.totals)
+  earned =
+    (prize
+      ? chapter(game.story, game.legend).reward +
+        (game.story === 7 && game.legend === 'vega' ? ' · Sterling awaits' : '')
+      : 'Best result saved') + (gold && starCount(book) === 21 ? ' · Gold racket unlocked' : '')
+  save()
+}
 export function showResult(game: Game) {
   const win = game.winner === 0
   const final = level === 7
   const d = stageInfo()
-  const prize = final ? !book.crowns.includes(legend) : !book.stars[level - 1]
-  const gold = starCount(book) < 21
-  if (win) {
-    complete(book, level, legend, game.totals)
-    save()
-  }
   const goOn = win && (!final || legend === 'vega')
   show(
     `<div class="result">
@@ -178,7 +186,7 @@ export function showResult(game: Game) {
     <h2>${win ? (final ? 'Champion!' : 'Stage clear') : 'Try again'}</h2>
     <p>${d.venue} · ${(final ? game.sets : game.score).join(' – ')}${final ? ' sets' : ''}</p>
     ${win ? stars(award(game.totals)) : ''}
-    <p>${win ? (prize ? d.reward + (final && legend === 'vega' ? ' · Sterling awaits' : '') : 'Best result saved') + (gold && starCount(book) === 21 ? ' · Gold racket unlocked' : '') : d.tip}</p>
+    <p>${win ? earned : d.tip}</p>
     ${win && final ? '<p>Leo waves from the stands. “Dinner’s on me.”</p>' : ''}</div>
     ${goOn ? `<button class="wide primary" data-cmd="next">${final ? 'Challenge Sterling' : 'Next stage'} ${icon('Play')}</button>` : ''}
     <button class="wide ${win ? 'sub' : 'primary'}" data-cmd="restart">${icon('RotateCcw')} Rematch</button>

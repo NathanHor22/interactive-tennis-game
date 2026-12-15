@@ -7,6 +7,7 @@ import type { Link } from './link'
 import type { Court } from './court'
 import type { FlatCourt } from './fallback'
 import { chapter, storyLineup, type TourMatch } from './tour'
+import { recordResult } from './story'
 
 type Field = Court | FlatCourt
 let field: Promise<Field> | undefined
@@ -54,6 +55,8 @@ export class Match {
   private result: HTMLElement
   private lastScore = ''
   private idleAfter = Infinity
+  private cutaway?: HTMLElement
+  private reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
   constructor(
     private room: Room,
     private link: Link,
@@ -101,7 +104,59 @@ export class Match {
     this.view.draw(g)
     this.hud()
     this.ready = true
-    this.resume()
+    if (story && !this.reduced) this.present('intro')
+    else this.resume()
+  }
+  // No gameplay clock runs during an introduction or replay. Leaving one
+  // starts a fresh input epoch so a skipped scene cannot serve the ball.
+  private present(kind: 'intro' | 'replay' | 'cup', clip: Game[] = []) {
+    const stage = this.story!
+    const d = chapter(stage.level, stage.legend)
+    const layer = (this.cutaway = document.createElement('div'))
+    layer.className = 'cutaway ' + kind
+    this.overlay.after(layer)
+    this.overlay.parentElement!.classList.add('cinematic')
+    const intro = kind === 'intro',
+      replay = kind === 'replay'
+    const duration = intro
+      ? 4450
+      : replay
+        ? ((clip[clip.length - 1].time - clip[0].time) * 1000) / 0.65
+        : 3900
+    const text = intro
+      ? `<h4>Stage ${stage.level} · ${d.venue}</h4><h2>${d.title}</h2><p><strong>${names[d.rival]}</strong> “${d.line}”</p>`
+      : replay
+        ? 'Match point · Replay'
+        : `<h4>Centre Court</h4><h2>${this.title(0)} wins the cup!</h2>`
+    layer.innerHTML = `<div class="broadcast">${text}</div><button data-cmd="skip">Skip</button>`
+    const start = performance.now()
+    const play = (now: number) => {
+      if (layer !== this.cutaway) return
+      const t = Math.max(0, Math.min(1, (now - start) / duration))
+      const sample = replay ? clip[Math.round(t * (clip.length - 1))] : this.game
+      this.view.draw(sample, { kind, progress: t })
+      if (t < 1) this.frame = requestAnimationFrame(play)
+      else if (replay && stage.level === 7 && this.game.winner === 0) {
+        this.clearCut()
+        sound.applause(true)
+        this.present('cup')
+      } else this.skip()
+    }
+    play(start)
+  }
+  private clearCut() {
+    if (!this.cutaway) return
+    cancelAnimationFrame(this.frame)
+    this.cutaway.remove()
+    this.cutaway = undefined
+    this.overlay.parentElement?.classList.remove('cinematic')
+  }
+  skip() {
+    if (!this.cutaway) return false
+    this.clearCut()
+    if (this.ended) this.onEnd()
+    else this.resume()
+    return true
   }
   private title(team: number) {
     return this.game.seats
@@ -196,8 +251,10 @@ export class Match {
       this.feedback(e.text, 0.82)
       this.cue(e.seat, e.text)
     } else if (e.type === 'point') {
+      if (this.story) sound.applause(this.story.level >= 5)
       if (!practice) this.feedback(this.title(e.team) + ' · ' + e.text, 1.22)
     } else if (e.type === 'over') {
+      if (this.story) recordResult(g)
       this.cue(-1, 'Match over')
       this.idleAfter = g.time + 0.5
     }
@@ -240,7 +297,7 @@ export class Match {
     this.caption.hidden = !next
   }
   swing(seat: number, power = 0.8, time?: number) {
-    if (this.frozen || this.ended || !this.ready) return
+    if (this.frozen || this.ended || !this.ready || this.cutaway) return
     const now = performance.now()
     // Remote timestamps are in relay time. Only compare them to the synchronized
     // clock, then convert the age once to the display's monotonic time domain.
@@ -248,7 +305,7 @@ export class Match {
     this.timeline.swing(seat, power, now - age, now)
   }
   pose(seat: number, pose: RacketPose | null, time: number) {
-    if (this.frozen || this.ended || !this.ready) return
+    if (this.frozen || this.ended || !this.ready || this.cutaway) return
     const now = performance.now()
     const at = now - (this.link.now() - time)
     this.timeline.pose(seat, pose, at, now)
@@ -267,12 +324,16 @@ export class Match {
     this.hud()
     if (g.phase === 'over' && g.time >= this.idleAfter) {
       this.ended = true
-      this.onEnd()
+      const clip = this.timeline.replayFrames()
+      if (this.story && !this.reduced && clip.length > 2) this.present('replay', clip)
+      else if (g.story === 7 && g.winner === 0 && !this.reduced) this.present('cup')
+      else this.onEnd()
       return
     }
     this.frame = requestAnimationFrame(this.tick)
   }
   pause() {
+    this.clearCut()
     this.frozen = true
     cancelAnimationFrame(this.frame)
     this.cue(-1, this.game.phase === 'over' ? 'Match over' : 'Paused')
@@ -298,6 +359,9 @@ export class Match {
   }
   get winningTeam() {
     return this.title(this.game.winner)
+  }
+  get confirmedEnd() {
+    return Number.isFinite(this.idleAfter)
   }
   get paused() {
     return this.frozen

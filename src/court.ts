@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { makePodium } from './ceremony'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { createAthlete, type Athlete } from './athletes'
 import { COURT, type Game, type GameEvent } from './game'
@@ -321,6 +322,8 @@ function racketTrail(parent: T.Group, tint: string) {
 }
 
 export class Court {
+  private cut = new T.PerspectiveCamera(38, 1, 0.08, 130)
+  private podium?: ReturnType<typeof makePodium>
   private scene = new T.Scene()
   private stadium = new T.Group()
   private venue = ''
@@ -529,11 +532,13 @@ export class Court {
       v.set(Math.cos(i * 2.4), Math.sin(i * 2.4), Math.sin(i * 12)).multiplyScalar(3 + Math.random() * 5),
     )
   }
-  draw(game: Game) {
+  draw(game: Game, shot?: { kind: 'intro' | 'replay' | 'cup'; progress: number }) {
     this.resize()
     const { receiver, time, ball } = game
+    const clock = shot && shot.kind !== 'replay' ? shot.progress * 4.5 : time
+    if (this.podium) this.podium.group.visible = false
     this.spectators?.(
-      this.reduced ? 0 : time,
+      this.reduced ? 0 : clock,
       !this.reduced && (game.phase === 'point' || game.phase === 'over'),
     )
     for (const seat of game.seats) {
@@ -546,18 +551,18 @@ export class Court {
       a.root.rotation.y = seat < 2 ? Math.PI : 0
       this.guides[id].visible = seat < 2 && game.humans.has(seat) && p.swing >= 0
       this.sweeps[id](this.reduced ? undefined : strokeTrail(p))
-      a.update({ ...p, dx: p.dx * a.root.scale.x, time })
+      a.update({ ...p, dx: p.dx * a.root.scale.x, time: clock })
       const shadow = this.blobs[seat]
       shadow.visible = true
       shadow.position.set(p.x * X - 0.12, 0.032, p.z + 0.05)
     }
-    this.ring.visible = receiver !== -1
+    this.ring.visible = receiver !== -1 && !shot
     if (receiver !== -1) {
       const p = game.players[receiver]
       this.ring.position.set(p.x * X, 0.04, p.z)
       this.ring.material.color.set(colors[this.chars[receiver]])
     }
-    this.target.visible = !!game.bounce
+    this.target.visible = !!game.bounce && !shot
     if (game.bounce) this.target.position.set(game.bounce.x * X, 0.033, game.bounce.z)
     const reset = !this.ball.visible
     this.ball.visible = this.shadow.visible = ball.visible
@@ -589,6 +594,52 @@ export class Court {
         m.scale.setScalar((1.35 + this.force * 0.52) * (1 - age / 0.24))
       }
     }
-    this.gl.render(this.scene, this.cam)
+    if (!shot) {
+      this.gl.render(this.scene, this.cam)
+      return
+    }
+    // The match camera and touch projection stay fixed. Cutaways have a
+    // separate lens and only touch draw transforms, never the physics poses.
+    const t = shot.progress,
+      cam = this.cut
+    cam.aspect = this.w / this.h
+    cam.fov = cam.aspect < 1 ? 55 : 38
+    if (shot.kind === 'cup') {
+      if (!this.podium) {
+        this.podium = makePodium()
+        this.scene.add(this.podium.group)
+      }
+      this.podium.group.visible = true
+      this.podium.animate(clock)
+      const player = this.players[this.chars[0]]
+      player.root.position.set(-0.74, 0, -10.9)
+      player.root.rotation.y = 0.14
+      player.update({ ...game.players[0], speed: 0, style: 'cheer', swing: -1, time: clock })
+      this.blobs[0].position.set(-0.84, 0.032, -10.9)
+      this.blobs[2].visible = false
+      this.players[this.chars[2]].root.visible = false
+      this.ball.visible = this.shadow.visible = false
+      for (const piece of this.trail) piece.visible = false
+      cam.position.set(1.25 - 1.6 * t, 1.29, -10.7 + Math.max(5.15 - 1.02 * t, 2.95 / cam.aspect))
+      cam.lookAt(0, 0.89, -10.72)
+    } else if (shot.kind === 'replay') {
+      cam.position.set(7.25 - 10 * t, 9, 24 + Math.max(0, 1.1 - cam.aspect) * 22)
+      cam.lookAt(ball.x * 0.35, 1.1, ball.z * 0.28)
+    } else if (t < 0.34) {
+      const k = t / 0.34
+      cam.position.set(-9 + 8 * k, 8 - 3 * k, 17 - 10 * k)
+      cam.lookAt(0, 1.35, -5 - k * 4)
+    } else {
+      const k = (t - 0.34) / 0.66
+      const opponent = game.players[2]
+      cam.position.set(
+        opponent.x * X + 1.45 - 1.9 * k,
+        1.46,
+        opponent.z + Math.max(4.5 - 1.08 * k, 2 / cam.aspect),
+      )
+      cam.lookAt(opponent.x * X, 1.03, opponent.z)
+    }
+    cam.updateProjectionMatrix()
+    this.gl.render(this.scene, cam)
   }
 }

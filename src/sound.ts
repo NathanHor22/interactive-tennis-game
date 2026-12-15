@@ -45,6 +45,16 @@ class Sound {
   click() {
     this.note(530, 740, 0.085, 0.067)
   }
+  applause(big: boolean) {
+    if (!this.enabled || !this.ctx) return
+    const length = big ? 1.24 : 0.7
+    this.note(720, 560, length, 0.11, 0, true)
+    this.note(1200, 850, length, 0.09, 0.09, true)
+    for (let i = 0; i < (big ? 38 : 18); i++) {
+      const delay = length * Math.random()
+      this.note(950 + Math.random() * 1800, 650, 0.1, 0.088 * (1 - delay / length), delay, true)
+    }
+  }
   start() {
     ;[440, 554, 659].forEach((n, i) => this.note(n, n, 0.19, 0.12, 0.065 * i))
   }
