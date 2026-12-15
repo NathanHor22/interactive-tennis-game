@@ -1,0 +1,103 @@
+#startup {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 100;
+  overflow: hidden;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: #020512;
+  filter: none;
+  outline: none;
+  transition: opacity 250ms ease-out;
+}
+#startup.leaving {
+  opacity: 0;
+  pointer-events: none;
+}
+#startup video {
+  flex: none;
+  width: min(245vh, clamp(100vw, 177.78vh, 148vw));
+  aspect-ratio: 16/9;
+  pointer-events: none;
+}
+/* Preserve both ends of the wordmark on tall screens and blend the
+   letterboxed edges into the same midnight blue as the opening frame. */
+@media (max-aspect-ratio: 6/5) {
+  #startup video {
+    mask-image: linear-gradient(transparent, black 14%, black 86%, transparent);
+  }
+}
+@media (min-aspect-ratio: 49/20) {
+  #startup video {
+    mask-image: linear-gradient(90deg, transparent, black 10%, black 90%, transparent);
+  }
+}
+#startup .skip {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  position: absolute;
+  right: max(4vw, env(safe-area-inset-right));
+  bottom: max(4vh, env(safe-area-inset-bottom));
+  padding: 10px 15px;
+  border: 1px solid #bad9ff38;
+  border-radius: 100px;
+  color: #d2e3ff;
+  background: #060f2280;
+  font:
+    600 15px/1 'Barlow',
+    sans-serif;
+}
+#startup:focus-visible .skip,
+#startup .skip:hover {
+  border-color: white;
+  color: white;
+}
+#startup .still {
+  width: min(75vw, 93vh, 1080px);
+  display: grid;
+  gap: min(5vw, 5vh);
+  font:
+    500 clamp(11px, 1.7vw, 34px)/1 'Barlow',
+    sans-serif;
+  letter-spacing: 0.45em;
+  text-indent: 0.45em;
+  text-transform: uppercase;
+  color: #d5eaff;
+}
+#startup .still img {
+  width: 100%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  #app[inert] .modes {
+    animation-play-state: paused;
+  }
+  #app:not([inert]) .main-menu .logo {
+    animation: title-bounce 560ms ease-out;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .main-menu .modes {
+    animation: none;
+  }
+}
+@keyframes title-bounce {
+  from {
+    scale: 0.85;
+    opacity: 0;
+  }
+  52% {
+    scale: 1.04;
+    opacity: 1;
+  }
+  78% {
+    scale: 0.99;
+  }
+  to {
+    scale: 1;
+  }
+}

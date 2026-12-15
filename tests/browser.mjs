@@ -24,6 +24,7 @@ const home = async (page) => {
 }
 async function host(page, origin, mode) {
   await page.goto(origin, { waitUntil: 'domcontentloaded' })
+  await page.locator('#startup').waitFor({ state: 'detached' })
   const image = page.locator('.join-card img')
   await image.waitFor()
   assert.ok(

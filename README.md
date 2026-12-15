@@ -6,6 +6,8 @@ A shared-screen 3D browser game for one to four players. The host displays the c
 
 [Open Rally Rush Tennis](https://rally-rush-tennis.nathanhor22.workers.dev) on the screen everyone will watch. Keep that tab open during the match. Cloudflare hosts the game and connects the phones, so you can turn off the computer you used to deploy it. Bookmark the game link. Each room has its own temporary QR code.
 
+The display plays a 3.5-second Synapze opening while the menu connects. Tap, click or press Space to skip. Browsers that restrict autoplay play it muted. Reduced motion shows a brief still logo. Phones joining a court go straight to the controller.
+
 1. Choose **Story Mode**, **Practice**, **Singles** or **Doubles** on the display. The QR code also works before choosing a format. Click the code to enlarge it or copy the invitation.
 2. Scan it on each phone. If scanning is unavailable, open the [phone join page](https://rally-rush-tennis.nathanhor22.workers.dev/join) and enter the six-character room code. Separate Wi-Fi networks and mobile data work if all devices can reach the service. On the same Wi-Fi as the display, phones usually also connect directly for lower delay. The lobby then shows **Direct** next to that player.
 3. Choose an athlete and a free position. In doubles, players on the same end are partners. Open positions go to CPUs. To combine keyboard and phone players, leave P1 open for the keyboard.
@@ -68,6 +70,8 @@ Run `npm run play` and open the printed local court link. The launcher downloads
 | `npm test`                                      | Match, motion and networking tests                               |
 | `npm run test:browser`                          | Browser tests against the built game. Run `npm run build` first. |
 | `npm run test:story`                            | Test campaign progression, both championship paths and QR motion |
+| `npm run test:intro`                            | Test the film, skip controls, fallbacks and controller entry     |
+| `npm run render:intro`                          | Render the Synapze opening and original stereo cue               |
 | `node --import tsx --test art/check-rivals.mjs` | Check rigging, racket alignment and all eight rival portraits    |
 | `node --import tsx --test art/check-poses.mjs`  | Check all player and stroke contact points                       |
 
@@ -76,6 +80,8 @@ The browser tests use installed Chrome or Playwright Chromium (`npx playwright i
 Local HTTP works for keyboard and tap controls. A LAN IP over plain HTTP generally lacks [motion sensor access](https://developer.mozilla.org/en-US/docs/Web/API/DeviceMotionEvent). The phone requests access from a user gesture. [Vibration](https://developer.mozilla.org/en-US/docs/Web/API/Navigator/vibrate) and screen wake lock depend on the device. [Cloudflare Quick Tunnels](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/) are temporary and have no uptime guarantee.
 
 For self-hosting, use the Dockerfile or run `npm run build` followed by `npm start` behind an HTTPS proxy with WebSocket upgrades at `/ws`. Use a single process because room state lives in memory. Preserve the Host header or configure `JOIN_ORIGIN` as the public HTTPS origin without a path. The `PORT` environment variable changes the listening port. `HOST` configures the normal server bind address. With `JOIN_ORIGIN` set, the play launcher skips tunnel creation and expects your existing proxy to reach its loopback port.
+
+The opening ships pre-rendered in `public/brand/`. To rebuild it from the logo, `art/intro.mjs` and `scripts/ident-sound.mjs`, run `npm run render:intro` with Chrome or Playwright Chromium and a current FFmpeg with x264, VP9 and Opus support. Set `FFMPEG` to select a specific executable.
 
 ## How it works
 

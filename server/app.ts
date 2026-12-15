@@ -24,6 +24,8 @@ const types: Record<string, string> = {
   '.woff2': 'font/woff2',
   '.ogg': 'audio/ogg',
   '.mp3': 'audio/mpeg',
+  '.mp4': 'video/mp4',
+  '.webm': 'video/webm',
   '.wav': 'audio/wav',
 }
 
@@ -71,16 +73,32 @@ export function createGameServer(options: RelayOptions & { distDir?: string | nu
         res.writeHead(404).end()
         return
       }
-      res.writeHead(200, {
+      // Safari probes an MP4 with a short range before requesting the film.
+      let range: { start: number; end: number } | undefined
+      if (mime.startsWith('video/')) {
+        res.setHeader('Accept-Ranges', 'bytes')
+        const bytes = req.method === 'GET' && req.headers.range?.match(/^bytes=(\d*)-(\d*)$/)
+        if (bytes && (bytes[1] || bytes[2])) {
+          const start = bytes[1] ? Number(bytes[1]) : Math.max(0, info.size - Number(bytes[2]))
+          const end = bytes[1] && bytes[2] ? Math.min(Number(bytes[2]), info.size - 1) : info.size - 1
+          if (start > end) {
+            res.writeHead(416, { 'Content-Range': 'bytes */' + info.size }).end()
+            return
+          }
+          res.setHeader('Content-Range', `bytes ${start}-${end}/${info.size}`)
+          range = { start, end }
+        }
+      }
+      res.writeHead(range ? 206 : 200, {
         'Content-Type': mime,
-        'Content-Length': info.size,
+        'Content-Length': range ? range.end - range.start + 1 : info.size,
         'Cache-Control': path.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache',
       })
       if (req.method === 'HEAD') {
         res.end()
         return
       }
-      const stream = createReadStream(file)
+      const stream = createReadStream(file, range)
       stream.on('error', () => res.destroy())
       res.on('close', () => stream.destroy())
       stream.pipe(res)
