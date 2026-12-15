@@ -14,6 +14,19 @@ blender --background --factory-startup --python-exit-code 1 --python art/build_r
 
 Append `-- --preview` to render front and back views into the system temporary directory. Run `node --import tsx --test art/check-poses.mjs` after exporting to verify every athlete's racket alignment against the planned impact points.
 
+## Road to Glory
+
+[Open the tournament lineup in Blender](./rivals.blend) to inspect Leo, Mia, Kenji, Sofia, Viktor, Leo in his return kit, Vega and Sterling. The rival models share the home team's skeleton. Each GLB contains one skinned mesh with its own vertex colours. Leo's second appearance uses the filename `ace`.
+
+Run these commands from the project root to regenerate the rival assets and check the eight model IDs, racket weights, sweet spots and portrait framing.
+
+```sh
+blender --background --factory-startup --threads 4 --python-exit-code 1 --python art/build_rivals.py
+node --import tsx --test art/check-rivals.mjs
+```
+
+[The generator](./build_rivals.py) reuses the base rig from [build_roster.py](./build_roster.py). It saves a neutral bind pose before turning each player's shoulders and head for the 384-pixel transparent portraits in `public/rivals/`. To iterate on specific players without overwriting the full lineup, append `-- --only leo ace` to the Blender command. Save hand-edited Blender files under a different name before rebuilding.
+
 ## Animate a player
 
 [athletes.ts](../src/athletes.ts) drives the skeleton at runtime. A two-link inverse kinematics solver places the feet and racket. The simulation supplies the current stroke, preparation, speed, lateral direction and swing progress. The skeleton also drives blinking, brows, mouth, and the movement of Nia's ponytail.
