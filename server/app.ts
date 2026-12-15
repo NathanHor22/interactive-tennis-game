@@ -4,6 +4,7 @@ import { createServer } from 'node:http'
 import { extname, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { attachRelay, type RelayOptions } from './relay.ts'
+import { mediaRange } from './media.ts'
 
 const defaultRoot = fileURLToPath(new URL('../dist', import.meta.url))
 const types: Record<string, string> = {
@@ -74,21 +75,14 @@ export function createGameServer(options: RelayOptions & { distDir?: string | nu
         return
       }
       // Safari probes an MP4 with a short range before requesting the film.
-      let range: { start: number; end: number } | undefined
-      if (mime.startsWith('video/')) {
-        res.setHeader('Accept-Ranges', 'bytes')
-        const bytes = req.method === 'GET' && req.headers.range?.match(/^bytes=(\d*)-(\d*)$/)
-        if (bytes && (bytes[1] || bytes[2])) {
-          const start = bytes[1] ? Number(bytes[1]) : Math.max(0, info.size - Number(bytes[2]))
-          const end = bytes[1] && bytes[2] ? Math.min(Number(bytes[2]), info.size - 1) : info.size - 1
-          if (start > end) {
-            res.writeHead(416, { 'Content-Range': 'bytes */' + info.size }).end()
-            return
-          }
-          res.setHeader('Content-Range', `bytes ${start}-${end}/${info.size}`)
-          range = { start, end }
-        }
+      const video = mime.startsWith('video/')
+      if (video) res.setHeader('Accept-Ranges', 'bytes')
+      const range = video && req.method === 'GET' ? mediaRange(req.headers.range, info.size) : undefined
+      if (range === 'unsatisfiable') {
+        res.writeHead(416, { 'Content-Range': 'bytes */' + info.size }).end()
+        return
       }
+      if (range) res.setHeader('Content-Range', `bytes ${range.start}-${range.end}/${info.size}`)
       res.writeHead(range ? 206 : 200, {
         'Content-Type': mime,
         'Content-Length': range ? range.end - range.start + 1 : info.size,
