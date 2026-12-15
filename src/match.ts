@@ -222,6 +222,7 @@ export class Match {
       const tag = this.tags[slot],
         pos = this.view.project(p.x + shift, 2.26, p.z)
       tag.classList.toggle('taking', slot === s)
+      tag.hidden = !!g.story && slot === 2
       tag.style.transform =
         'translate(-50%,-100%) translate(' + Math.round(pos.x) + 'px,' + Math.round(pos.y) + 'px)'
     }

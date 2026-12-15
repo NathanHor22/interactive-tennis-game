@@ -3,6 +3,8 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { createAthlete, type Athlete } from './athletes'
 import { COURT, type Game, type GameEvent } from './game'
 import { colors } from './ui'
+import { venueFor, type Venue } from './venues'
+import { stands, disposeStadium } from './stands'
 import type { Gear } from './tour'
 import { TRAIL_SAMPLES, strokeTrail, type RacketFrame } from './lead'
 
@@ -48,7 +50,7 @@ function ring(radius: number, line: number, color: number) {
   return m
 }
 
-function buildStadium(scene: T.Scene) {
+function buildStadium(scene: T.Group, v: Venue) {
   // Batch static, flat-coloured meshes by surface type.
   const batches = new Map<number, T.BufferGeometry[]>()
   function box(color: number, w: number, h: number, d: number, x: number, y: number, z: number) {
@@ -56,29 +58,25 @@ function buildStadium(scene: T.Scene) {
     list.push(new T.BoxGeometry(w, h, d).translate(x, y, z))
     batches.set(color, list)
   }
-  const tex = new T.TextureLoader().load('/stands.webp')
-  tex.colorSpace = T.SRGBColorSpace
-  const wall = plane(
-    scene,
-    new T.MeshBasicMaterial({ map: tex, color: 0xbed6f3 }),
-    40,
-    14,
-    0,
-    8.18,
-    -18.8,
-    false,
-  )
-  wall.rotation.x = -0.08
+  let seating: T.MeshBasicMaterial | undefined
+  const crowd = v.stage ? stands(scene, v) : undefined
+  if (!v.stage) {
+    const tex = new T.TextureLoader().load('/stands.webp')
+    tex.colorSpace = T.SRGBColorSpace
+    seating = new T.MeshBasicMaterial({ map: tex, color: 0xbed6f3 })
+    const wall = plane(scene, seating, 40, 14, 0, 8.18, -18.8, false)
+    wall.rotation.x = -0.08
+  }
   const floor = paint(1536, 1536, (c) => {
     const g = c.createLinearGradient(200, 0, 950, 1510)
-    g.addColorStop(0, '#109f9f')
-    g.addColorStop(1, '#086f88')
+    g.addColorStop(0, v.edge)
+    g.addColorStop(1, v.shadow)
     c.fillStyle = g
     c.fillRect(0, 0, 1536, 1536)
     const a = c.createLinearGradient(0, 230, 260, 1350)
-    a.addColorStop(0, '#1264b7')
-    a.addColorStop(0.5, '#146bce')
-    a.addColorStop(1, '#1051b0')
+    a.addColorStop(0, v.far)
+    a.addColorStop(0.41, v.far)
+    a.addColorStop(1, v.near)
     c.fillStyle = a
     c.fillRect(
       (20 - COURT.doubles * X) * 38.4,
@@ -86,9 +84,25 @@ function buildStadium(scene: T.Scene) {
       2 * COURT.doubles * X * 38.4,
       2 * COURT.baseline * 38.4,
     )
+    if (v.stage === 6) {
+      c.fillStyle = '#153b2724'
+      for (let i = 0; i < 1536; i += 128) c.fillRect(0, i, 1536, 64)
+    }
+    if (v.stage === 7 && !v.night) {
+      c.lineWidth = 3
+      for (let i = 0; i < 1300; i++) {
+        c.strokeStyle = i % 2 ? '#ffce9625' : '#71251018'
+        const x = 430 + Math.random() * 680,
+          y = (i % 4 < 2 ? 1200 : 260) + Math.random() * 116
+        c.beginPath()
+        c.moveTo(x, y)
+        c.lineTo(x + Math.random() * 45, y + Math.random() * 9)
+        c.stroke()
+      }
+    }
     const pixels = c.getImageData(0, 0, 1536, 1536)
     for (let i = 0; i < pixels.data.length; i += 4) {
-      const value = (Math.random() - 0.5) * 13
+      const value = (Math.random() - 0.5) * (v.stage === 6 || v.stage === 7 ? 26 : 13)
       for (let k = 0; k < 3; k++) pixels.data[i + k] += value
     }
     c.putImageData(pixels, 0, 0)
@@ -106,7 +120,7 @@ function buildStadium(scene: T.Scene) {
       c.save()
       c.translate(768 + side * 332, 780)
       c.rotate((side * Math.PI) / 2)
-      c.fillText('RALLY RUSH', 0, 0)
+      c.fillText(v.stage ? v.name : 'RALLY RUSH', 0, 0, 460)
       c.restore()
     }
   })
@@ -130,7 +144,7 @@ function buildStadium(scene: T.Scene) {
   }
   box(white, line, 0.012, 12.8, 0, 0.01, 0)
   const banner = paint(3072, 192, (c) => {
-    c.fillStyle = '#0c2c6c'
+    c.fillStyle = v.wall
     c.fillRect(0, 0, 3072, 192)
     for (let i = 0; i < 12; i++) {
       c.fillStyle = ['#19c6bb', '#2b83f2', '#bbec36', '#ff8257'][i % 4]
@@ -147,8 +161,8 @@ function buildStadium(scene: T.Scene) {
     c.textAlign = 'center'
     c.fillText('RALLY RUSH', 774, 128)
     c.fillText('RALLY RUSH', 2700, 128)
-    c.fillStyle = '#d4ff36'
-    c.fillText('SUNSET OPEN', 1754, 128)
+    c.fillStyle = v.accent
+    c.fillText(v.name, 1754, 128, 810)
   })
   const mat = new T.MeshBasicMaterial({ map: banner })
   plane(scene, mat, 28, 1.9, 0, 0.95, -17.6, false)
@@ -156,8 +170,7 @@ function buildStadium(scene: T.Scene) {
   for (const side of [-1, 1]) {
     const fence = plane(scene, mat, 40, 1.9, side * 14, 0.95, 1, false)
     fence.rotation.y = (-side * Math.PI) / 2
-    const bleacher = plane(scene, wall.material, 39, 14, side * 14.25, 8.18, 0, false)
-    bleacher.rotation.y = fence.rotation.y
+    if (seating) plane(scene, seating, 39, 14, side * 14.25, 8.18, 0, false).rotation.y = fence.rotation.y
     box(0x9cc2ec, 0.15, 0.11, 40, side * 14, 1.91, 1)
     // Painted benches beside the court
     for (const z of [-4, 4]) {
@@ -210,6 +223,7 @@ function buildStadium(scene: T.Scene) {
     scene.add(new T.Mesh(merged, new T.MeshBasicMaterial({ color })))
     list.forEach((geo) => geo.dispose())
   }
+  return crowd
 }
 
 function ballMachine() {
@@ -308,6 +322,10 @@ function racketTrail(parent: T.Group, tint: string) {
 
 export class Court {
   private scene = new T.Scene()
+  private stadium = new T.Group()
+  private venue = ''
+  private spectators?: ReturnType<typeof stands>
+  private sun = new T.DirectionalLight(0xfff1d5, 2.18)
   private dressing = new T.Scene()
   private camera = new T.PerspectiveCamera(28, 1, 0.1, 24)
   private featured?: Athlete
@@ -346,7 +364,7 @@ export class Court {
     gl.setClearColor(0x65bffe)
     gl.shadowMap.enabled = true
     gl.shadowMap.type = T.PCFShadowMap
-    const sun = new T.DirectionalLight(0xfff1d5, 2.18)
+    const sun = this.sun
     sun.position.set(12, 19, 6)
     sun.castShadow = true
     sun.shadow.mapSize.set(1536, 1536)
@@ -359,7 +377,6 @@ export class Court {
     const key = new T.DirectionalLight(0xffedda, 2.21)
     key.position.set(3, 6, 4)
     this.dressing.add(key, rim.clone(), new T.HemisphereLight(0xf6f9ff, 0xdbdeff, 1.95))
-    buildStadium(this.scene)
     this.scene.add(this.machine, this.ring, this.target, this.ball, this.hitRing)
     this.hitRing.rotation.x = -0.44
     this.hitRing.visible = false
@@ -437,7 +454,7 @@ export class Court {
     this.camera.updateProjectionMatrix()
     player.root.visible = true
     player.setGear(gear)
-    player.root.scale.x = 1
+    player.root.scale.x = id === 10 ? -1 : 1
     this.guides[id].visible = false
     this.sweeps[id](frame && !this.reduced ? { path: frame.path, power: frame.pose.power } : undefined)
     player.root.rotation.y = tracked ? -0.08 : -0.29 + (this.reduced ? 0 : 0.1 * Math.sin(t))
@@ -459,7 +476,17 @@ export class Court {
       this.scene.add(this.featured.root)
       this.featured = undefined
     }
-    this.gl.setClearColor(0x65bffe, 1)
+    const venue = venueFor(game.story ?? 0, game.legend)
+    const key = venue.name + venue.near
+    if (this.venue !== key) {
+      disposeStadium(this.stadium)
+      this.spectators = buildStadium(this.stadium, venue)
+      this.scene.add(this.stadium)
+      this.venue = key
+      this.sun.color.set(venue.night ? 0xe3eaff : 0xfff1d5)
+      this.sun.position.set(venue.night ? -11 : 12, venue.stage === 7 ? 14 : 19, 6)
+    }
+    this.gl.setClearColor(venue.night ? 0x081741 : 0x65bffe, 1)
     this.chars = chars
     this.players.forEach((p) => (p.root.visible = false))
     for (const seat of game.seats) this.players[chars[seat]].setGear(seat === 0 ? gear : undefined)
@@ -505,6 +532,10 @@ export class Court {
   draw(game: Game) {
     this.resize()
     const { receiver, time, ball } = game
+    this.spectators?.(
+      this.reduced ? 0 : time,
+      !this.reduced && (game.phase === 'point' || game.phase === 'over'),
+    )
     for (const seat of game.seats) {
       const id = this.chars[seat],
         p = game.players[seat],

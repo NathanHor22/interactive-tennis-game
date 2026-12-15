@@ -3,7 +3,9 @@ import { runCycle } from './locomotion'
 import { strings } from './strokes'
 import { colors, names } from './ui'
 import { strokeTrail } from './lead'
-import { rivals } from './tour'
+import { rivals, type Gear } from './tour'
+import { venueFor } from './venues'
+import { drawSkyline } from './skyline'
 
 const portraits = [
   [270, 111, 250],
@@ -41,6 +43,8 @@ function gradient(c: Ctx, y0: number, y1: number, top: string, bottom: string) {
 /** Same simulation and camera as the 3D court. Cache the stadium at display resolution. */
 export class FlatCourt {
   private c: Ctx
+  private venue = venueFor(0, 'vega')
+  private gear?: Gear
   private floor = document.createElement('canvas')
   private stands = new Image()
   private roster = new Image()
@@ -63,7 +67,10 @@ export class FlatCourt {
     this.resize()
   }
 
-  bind(_game: Game, chars: number[]) {
+  bind(game: Game, chars: number[], gear?: Gear) {
+    this.venue = venueFor(game.story ?? 0, game.legend)
+    this.gear = gear
+    this.w = 0
     this.chars = chars
     for (const id of chars)
       if (id >= 4 && !this.faces.has(id)) {
@@ -110,12 +117,19 @@ export class FlatCourt {
       top = this.project(0, 1.9, -17.6).y
     c.fillStyle = gradient(c, 0, top, '#5ababf', '#104576')
     c.fillRect(0, 0, w, h)
-    if (this.stands.naturalWidth) {
+    const v = this.venue
+    if (v.stage) {
+      const scenery = document.createElement('canvas')
+      scenery.width = 1536
+      scenery.height = 512
+      drawSkyline(scenery.getContext('2d')!, v.stage, v.stage === 7 && v.night)
+      c.drawImage(scenery, 0, 120, 1536, 330, 0, 0, w, top)
+    } else if (this.stands.naturalWidth) {
       const tile = Math.ceil(top * 3.9)
       for (let x = Math.round((w - tile) / 2) - Math.ceil(w / tile) * tile; x < w; x += tile)
         c.drawImage(this.stands, x, top - tile * 0.4, tile, tile * 0.4 + 1)
     }
-    c.fillStyle = gradient(c, top, back, '#134789', '#0b2759')
+    c.fillStyle = v.wall
     c.fillRect(0, top, w, back - top + 1)
     c.fillStyle = '#c7eaff'
     c.fillRect(0, top, w, 2)
@@ -124,8 +138,8 @@ export class FlatCourt {
     c.font = 'italic 900 ' + ad * 0.52 + 'px "Barlow Condensed",sans-serif'
     for (let i = -3; i <= 3; i++) {
       const center = w / 2 + i * 9 * ad
-      c.fillStyle = i % 2 ? white : lime
-      c.fillText(i % 2 ? 'RALLY RUSH' : 'SUNSET OPEN', center, back - 0.3 * ad)
+      c.fillStyle = i % 2 ? white : v.accent
+      c.fillText(i % 2 ? 'RALLY RUSH' : v.name, center, back - 0.3 * ad, 6 * ad)
       c.save()
       c.translate(center + 4 * ad, top)
       c.transform(1, 0, -0.52, 1, 0, 0)
@@ -135,7 +149,7 @@ export class FlatCourt {
       })
       c.restore()
     }
-    c.fillStyle = gradient(c, back, h, '#18a8ac', '#067789')
+    c.fillStyle = gradient(c, back, h, v.edge, v.shadow)
     c.fillRect(0, back, w, h - back)
     const polygon = (...points: Point[]) => {
       c.beginPath()
@@ -146,7 +160,7 @@ export class FlatCourt {
     c.fillStyle = '#0837682c'
     polygon({ x: 0, y: back }, { x: w * 0.24, y: back }, { x: 0, y: h * 0.94 })
     polygon({ x: w, y: h * 0.63 }, { x: w, y: h }, { x: w * 0.79, y: h })
-    c.fillStyle = gradient(c, ground(0, -b).y, ground(0, b).y, '#1778d5', '#1154ab')
+    c.fillStyle = gradient(c, ground(0, -b).y, ground(0, b).y, v.far, v.near)
     polygon(ground(-d, -b), ground(d, -b), ground(d, b), ground(-d, b))
     c.strokeStyle = white
     c.lineCap = 'square'
@@ -324,7 +338,11 @@ export class FlatCourt {
     const rest = p.swing < 0 ? 1 - p.prep : 0
     head.x -= 0.64 * rest
     const projectHead = (h: typeof head) => {
-      const screen = this.project(p.x - (side * h.x) / COURT.scaleX, h.y, p.z - side * h.z)
+      const screen = this.project(
+        p.x - (side * h.x * (game.leftHanded(seat) ? -1 : 1)) / COURT.scaleX,
+        h.y,
+        p.z - side * h.z,
+      )
       return { x: (screen.x - foot.x) / s, y: (screen.y - foot.y) / s + 1 + hop }
     }
     const frame = this.reduced ? undefined : strokeTrail(p)
@@ -357,7 +375,8 @@ export class FlatCourt {
     c.strokeStyle = navy
     c.lineWidth = 0.096
     c.stroke()
-    c.strokeStyle = colors[id]
+    c.strokeStyle =
+      seat === 0 && this.gear?.racket ? (this.gear.racket === 'gold' ? '#ffcd38' : '#7cefff') : colors[id]
     c.lineWidth = 0.055
     c.stroke()
     c.clip()
@@ -406,7 +425,8 @@ export class FlatCourt {
         while (this.path.length && this.path[0].time < time - 0.14) this.path.shift()
         if (!this.path.length || time > this.path[this.path.length - 1].time + 0.009)
           this.path.push({ ...p, time })
-        c.strokeStyle = lime
+        c.strokeStyle =
+          this.gear?.trail === 'aqua' ? '#31f6ff' : this.gear?.trail === 'solar' ? '#ff9e38' : lime
         c.lineCap = 'round'
         for (let i = 1; i < this.path.length; i++) {
           const k = i / this.path.length
