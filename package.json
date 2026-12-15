@@ -1,0 +1,41 @@
+{
+  "name": "rally-rush",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "dev": "concurrently --kill-others \"tsx watch server/index.ts --dev\" \"vite\"",
+    "build": "tsc --noEmit && vite build",
+    "start": "tsx server/index.ts",
+    "play": "npm run build && tsx scripts/play.ts",
+    "test": "node --import tsx --test tests/*.test.ts",
+    "test:browser": "node --import tsx tests/browser.mjs"
+  },
+  "dependencies": {
+    "@fontsource/archivo-black": "^5.3.1",
+    "@fontsource/barlow": "^5.3.1",
+    "@fontsource/barlow-condensed": "^5.3.1",
+    "lucide": "^1.91.0",
+    "qrcode": "^1.5.4",
+    "three": "^0.187.0",
+    "tsx": "^4.23.16",
+    "ws": "^8.23.2"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "@types/qrcode": "^1.5.6",
+    "@types/three": "^0.187.0",
+    "@types/ws": "^8.18.2",
+    "cloudflared": "^0.9.0",
+    "concurrently": "^10.1.0",
+    "jsqr": "^1.4.0",
+    "playwright": "^1.56.1",
+    "prettier": "^3.10.3",
+    "sharp": "^0.35.6",
+    "typescript": "5.9",
+    "vite": "^7.3.8"
+  }
+}
